@@ -226,18 +226,19 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
     }
     const identifier = raw.toLowerCase();
     const digits = raw.replace(/[\s\-+()]/g, '');
+    const isPhone = /^\d{8,}$/.test(digits);
     let rows: any[] = [];
-    if (digits.length >= 8) {
+    if (isPhone) {
       rows = await rest('GET', 'users', sel({ ...eq('phone', digits), limit: '1' }));
     }
     if (!rows.length) {
       rows = await rest('GET', 'users', sel({ ...eq('email', identifier), limit: '1' }));
     }
-    if (!rows.length && digits.length >= 8) {
+    if (!rows.length && isPhone) {
       rows = await rest('GET', 'users', sel({ ...eq('email', `${digits}@alhamd.local`), limit: '1' }));
     }
     const user = rows[0];
-    const contact = digits.length >= 8 ? digits : raw;
+    const contact = isPhone ? digits : raw;
     // لا نكشف للمستخدم وجود الحساب من عدمه، ونمنع تكرار الطلب غير المعالج فقط
     try {
       const pending = await rest(
