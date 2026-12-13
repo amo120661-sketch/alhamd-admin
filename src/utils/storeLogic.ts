@@ -21,6 +21,16 @@ export type PurchaseType = 'piece' | 'carton';
 /** الحد الأدنى لقيمة الفاتورة قبل إتمام الطلب */
 export const MIN_INVOICE_TOTAL = 1000;
 
+/**
+ * عنوان مميّز يُخزَّن به طلب استعادة كلمة المرور داخل جدول رسائل الدعم،
+ * حتى تعرضه لوحة التحكم في بطاقة مستقلة أعلى صفحة إدارة المستخدمين.
+ */
+export const PASSWORD_RESET_SUBJECT = 'طلب استعادة كلمة المرور';
+
+/** الرسالة التي تظهر للمستخدم بعد إرسال طلب استعادة كلمة المرور */
+export const PASSWORD_RESET_NOTICE =
+  'سيقوم الدعم بالتواصل معك في اقرب وقت.';
+
 export interface CartItem {
   product: StoreProduct;
   /** عدد القطع/الزجاجات أو عدد الكراتين حسب نوع الشراء */
@@ -77,10 +87,9 @@ export function getCartonBottles(
 }
 
 /**
- * سعر الوحدة حسب اختيار المشتري صراحةً:
- * - قطعة: سعر الزجاجة/القطعة
+ * سعر الوحدة حسب اختيار المشتري:
  * - كرتونة: سعر الكرتونة كاملة (الكمية تُحسب كراتين)
- * - غير محدد: السعر التلقائي القديم (للسلة المحفوظة قديماً)
+ * - قطعة أو غير محدد: سعر القطعة مع تطبيق سعر الجملة تلقائياً عند بلوغ عدد الكرتونة
  */
 export function getCartUnitPrice(
   product: Pick<StoreProduct, 'price' | 'wholesalePrice' | 'minWholesaleQty'>,
@@ -91,9 +100,7 @@ export function getCartUnitPrice(
     const cartonPrice = Number(product.wholesalePrice) || 0;
     return cartonPrice > 0 ? cartonPrice : Number(product.price) || 0;
   }
-  if (purchaseType === 'piece') {
-    return Number(product.price) || 0;
-  }
+  // الشراء بالقطعة: يُطبَّق سعر الجملة تلقائياً عند بلوغ عدد الكرتونة
   return getEffectiveUnitPrice(product, quantity);
 }
 
@@ -179,7 +186,7 @@ export function filterProducts(
     onlyJuices?: boolean;
   }
 ): StoreProduct[] {
-  const query = (options.searchQuery || '').trim().toLowerCase();
+  const query = normalizeArabicText(options.searchQuery || '');
   return products.filter((p) => {
     if (options.onlyJuices && !p.isJuiceSection) return false;
     if (
@@ -190,11 +197,27 @@ export function filterProducts(
       return false;
     }
     if (query) {
-      const hay = `${p.name} ${p.description} ${p.categoryName}`.toLowerCase();
+      const hay = normalizeArabicText(
+        `${p.name} ${p.description} ${p.categoryName}`
+      );
       if (!hay.includes(query)) return false;
     }
     return true;
   });
+}
+
+/** توحيد الحروف العربية حتى يجد البحث الكلمات مهما اختلفت الهمزات والتاء المربوطة */
+export function normalizeArabicText(text: string): string {
+  return text
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
 export function validateCheckoutInput(input: OrderValidationInput): {
@@ -273,6 +296,38 @@ export function validateRegistrationInput(input: RegistrationInput): {
     return { valid: false, error: 'يرجى إدخال عنوان المحل.' };
   }
   return { valid: true, phone };
+}
+
+export interface ProfileInput {
+  name: string;
+  phone: string;
+  governorate: string;
+  center: string;
+  address: string;
+}
+
+/** التحقق من بيانات الحساب قبل حفظها من صفحة «حسابي» */
+export function validateProfileInput(input: ProfileInput): {
+  valid: boolean;
+  error?: string;
+} {
+  if ((input.name || '').trim().length < 2) {
+    return { valid: false, error: 'يرجى إدخال الاسم بشكل صحيح.' };
+  }
+  const phone = normalizePhone(input.phone);
+  if (!/^\d{11}$/.test(phone)) {
+    return { valid: false, error: 'يجب أن يكون رقم الهاتف 11 رقماً بالضبط.' };
+  }
+  if (!(input.governorate || '').trim()) {
+    return { valid: false, error: 'يرجى اختيار المحافظة.' };
+  }
+  if (!(input.center || '').trim()) {
+    return { valid: false, error: 'يرجى اختيار المركز.' };
+  }
+  if (!(input.address || '').trim()) {
+    return { valid: false, error: 'يرجى إدخال عنوان التوصيل.' };
+  }
+  return { valid: true };
 }
 
 export function nextSlideIndex(current: number, total: number, step = 1): number {

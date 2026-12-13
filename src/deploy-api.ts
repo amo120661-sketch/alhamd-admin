@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { PASSWORD_RESET_NOTICE, PASSWORD_RESET_SUBJECT } from './utils/storeLogic';
 
 // cliente REST مباشر إلى Supabase — يجعل صفحات GitHub Pages تعمل بدون سيرفر خارجي
 const REST = 'https://vvoybpgxftsouscxplrr.supabase.co/rest/v1';
@@ -217,6 +218,58 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
     return json({ token: makeToken(user), user: publicUser(user) });
   }
 
+  // استعادة كلمة المرور: يُسجَّل الطلب كرسالة دعم مميّزة لتظهر في لوحة التحكم
+  if (path === '/api/forgot-password' && method === 'POST') {
+    const raw = String(body.identifier || body.phone || body.email || '').trim();
+    if (!raw) {
+      return json({ error: 'يرجى إدخال رقم الهاتف المسجل أو البريد الإلكتروني.' }, 400);
+    }
+    const identifier = raw.toLowerCase();
+    const digits = raw.replace(/[\s\-+()]/g, '');
+    let rows: any[] = [];
+    if (digits.length >= 8) {
+      rows = await rest('GET', 'users', sel({ ...eq('phone', digits), limit: '1' }));
+    }
+    if (!rows.length) {
+      rows = await rest('GET', 'users', sel({ ...eq('email', identifier), limit: '1' }));
+    }
+    if (!rows.length && digits.length >= 8) {
+      rows = await rest('GET', 'users', sel({ ...eq('email', `${digits}@alhamd.local`), limit: '1' }));
+    }
+    const user = rows[0];
+    const contact = digits.length >= 8 ? digits : raw;
+    // لا نكشف للمستخدم وجود الحساب من عدمه، ونمنع تكرار الطلب غير المعالج فقط
+    try {
+      const pending = await rest(
+        'GET',
+        'support_messages',
+        sel({ ...eq('name', PASSWORD_RESET_SUBJECT), ...eq('phone', contact), order: 'id.desc', limit: '1' })
+      );
+      const alreadyPending = pending.length > 0 && pending[0].status !== 'replied';
+      if (!alreadyPending) {
+        const details = user
+          ? `الحساب: ${String(user.name || '')} — ${String(user.email || '')}`
+          : 'لا يوجد حساب مطابق لهذه البيانات، يرجى التحقق من الرقم أو البريد.';
+        await rest(
+          'POST',
+          'support_messages',
+          '',
+          [{
+            name: PASSWORD_RESET_SUBJECT,
+            phone: contact,
+            message: `${PASSWORD_RESET_SUBJECT}\n${details}`,
+            status: 'new',
+            admin_reply: '',
+          }],
+          'return=representation'
+        );
+      }
+    } catch {
+      // حتى لو تعذّر التسجيل نُظهر رسالة النجاح نفسها حفاظاً على الخصوصية
+    }
+    return json({ ok: true, message: PASSWORD_RESET_NOTICE });
+  }
+
   if (path === '/api/auth/register' && method === 'POST') {
     const password = String(body.password || '');
     const name = String(body.name || '').trim();
@@ -269,6 +322,75 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
     return json({ user: publicUser(user) });
   }
 
+  // تعديل بيانات الحساب (الاسم، الهاتف، العنوان) وتغيير كلمة المرور اختيارياً
+  if (path === '/api/my-profile' && (method === 'PATCH' || method === 'PUT')) {
+    if (!auth) return json({ error: 'يرجى تسجيل الدخول للمتابعة.' }, 401);
+    const rows = await rest('GET', 'users', sel({ ...eq('id', auth.id), limit: '1' }));
+    const current = rows[0];
+    if (!current || current.isActive === false) {
+      return json({ error: 'انتهت صلاحية الجلسة، يرجى تسجيل الدخول مجدداً.' }, 401);
+    }
+
+    const name = String(body.name ?? current.name ?? '').trim();
+    const storeName = String(body.storeName ?? current.storeName ?? '').trim();
+    const phone = String(body.phone ?? current.phone ?? '').replace(/[\s\-+()]/g, '');
+    const governorate = String(body.governorate ?? current.governorate ?? '').trim();
+    const center = String(body.center ?? current.center ?? '').trim();
+    const address = String(body.address ?? current.address ?? '').trim();
+
+    if (name.length < 2) return json({ error: 'يرجى إدخال الاسم بشكل صحيح.' }, 400);
+    if (!/^\d{11}$/.test(phone)) {
+      return json({ error: 'يجب أن يكون رقم الهاتف 11 رقماً بالضبط.' }, 400);
+    }
+    if (!governorate || !center || !address) {
+      return json({ error: 'يرجى إدخال المحافظة والمركز وعنوان التوصيل.' }, 400);
+    }
+
+    const patch: Record<string, unknown> = {
+      name,
+      store_name: storeName,
+      phone,
+      governorate,
+      center,
+      address,
+    };
+
+    if (phone !== String(current.phone || '')) {
+      const dup = await rest('GET', 'users', sel({ ...eq('phone', phone), limit: '1' }));
+      if (dup.some((u: any) => u.id !== current.id)) {
+        return json({ error: 'هذا الرقم مسجل لحساب آخر.' }, 409);
+      }
+      // الحسابات المسجلة تستخدم بريداً داخلياً مشتقاً من رقم الهاتف
+      const currentEmail = String(current.email || '');
+      if (currentEmail.endsWith('@alhamd.local')) {
+        const nextEmail = `${phone}@alhamd.local`;
+        const emailDup = await rest('GET', 'users', sel({ ...eq('email', nextEmail), limit: '1' }));
+        if (emailDup.some((u: any) => u.id !== current.id)) {
+          return json({ error: 'هذا الرقم مسجل لحساب آخر.' }, 409);
+        }
+        patch.email = nextEmail;
+      }
+    }
+
+    const currentPassword = String(body.currentPassword || '');
+    const newPassword = String(body.newPassword || '');
+    if (newPassword) {
+      if (newPassword.length < 6) {
+        return json({ error: 'كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف.' }, 400);
+      }
+      if (!currentPassword) {
+        return json({ error: 'يرجى إدخال كلمة المرور الحالية.' }, 400);
+      }
+      if (!current.passwordHash || !(await bcrypt.compare(currentPassword, current.passwordHash))) {
+        return json({ error: 'كلمة المرور الحالية غير صحيحة.' }, 400);
+      }
+      patch.password_hash = await bcrypt.hash(newPassword, 10);
+    }
+
+    const updated = await rest('PATCH', 'users', eq('id', current.id), patch, 'return=representation');
+    return json({ user: publicUser(convert(updated[0])) });
+  }
+
   if (path === '/api/orders' && method === 'POST') {
     const products = await rest('GET', 'products', sel());
     const settingsRows = await rest('GET', 'store_settings', sel({ ...eq('id', 1), limit: '1' }));
@@ -281,13 +403,31 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
     for (const item of Array.isArray(body.items) ? body.items : []) {
       const p = map.get(Number(item.productId));
       if (!p) continue;
-      const purchaseType = item.purchaseType === 'carton' ? 'carton' : 'piece';
+      const requestedType = item.purchaseType;
       const qty = Math.max(1, Math.floor(Number(item.quantity) || 1));
       const retail = Number(p.price);
       const cartonPrice = p.wholesalePrice ? Number(p.wholesalePrice) : 0;
       const perCarton = Math.max(1, Number(p.minWholesaleQty) || 12);
-      // السعر حسب اختيار المشتري صراحةً: كرتونة بسعر الكرتونة، أو قطعة بسعر القطعة
-      const unitPrice = purchaseType === 'carton' && cartonPrice > 0 ? cartonPrice : retail;
+      const perBottle = cartonPrice > 0 ? cartonPrice / perCarton : 0;
+      let purchaseType: 'piece' | 'carton' = 'piece';
+      let unitPrice = retail;
+      let bottles = qty;
+      if (requestedType === 'carton' && cartonPrice > 0) {
+        purchaseType = 'carton';
+        unitPrice = cartonPrice;
+        bottles = qty * perCarton;
+      } else if (
+        requestedType !== 'carton' &&
+        cartonPrice > 0 &&
+        perBottle > 0 &&
+        perBottle < retail &&
+        qty >= perCarton
+      ) {
+        // طلب مباشر بالعدد: يُطبَّق سعر الجملة لكل قطعة عند بلوغ عدد الكرتونة
+        purchaseType = 'piece';
+        unitPrice = Math.round(perBottle * 100) / 100;
+        bottles = qty;
+      }
       const line = Math.round(unitPrice * qty * 100) / 100;
       subtotal += line;
       prepared.push({
@@ -298,7 +438,7 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
         subtotal: line,
         purchaseType,
         availability: 'متوفر',
-        bottles: purchaseType === 'carton' ? qty * perCarton : qty,
+        bottles,
       });
     }
     if (!prepared.length) return json({ error: 'لم يتم العثور على منتجات صالحة في الطلب.' }, 400);
@@ -329,7 +469,7 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
       }],
       'return=representation'
     );
-    const order = convert(created[0]);
+    const order = convert(created[0]) as any;
     await rest(
       'POST',
       'order_items',
@@ -438,7 +578,7 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
         category_id: body.categoryId ? Number(body.categoryId) : null,
         category_name: String(body.categoryName || (body.isJuiceSection ? 'عصائر و مشروبات' : 'عام')),
         is_juice_section: Boolean(body.isJuiceSection),
-        is_featured: true,
+        is_featured: body.isFeatured === undefined ? true : Boolean(body.isFeatured),
         stock: Math.max(0, Number(body.stock) || 50),
         unit: String(body.unit || 'قطعة'),
       }], 'return=representation');
@@ -457,6 +597,7 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
         category_id: body.categoryId ? Number(body.categoryId) : null,
         category_name: String(body.categoryName || 'عام'),
         is_juice_section: Boolean(body.isJuiceSection),
+        is_featured: body.isFeatured === undefined ? true : Boolean(body.isFeatured),
         stock: Math.max(0, Number(body.stock) || 0),
         unit: String(body.unit || 'قطعة'),
       }, 'return=representation');

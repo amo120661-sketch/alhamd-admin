@@ -15,14 +15,19 @@ import { ImageWithFallback } from '../ImageWithFallback';
 export function AdminUsersPanel({
   token,
   usersList,
+  resetRequests,
   onReload,
   onToast,
 }: {
   token: string;
   usersList: AdminUserRecord[];
+  /** طلبات استعادة كلمة المرور الواردة من زر «نسيت كلمة المرور» */
+  resetRequests: SupportMessageRecord[];
   onReload: () => Promise<void>;
   onToast: (msg: string) => void;
 }) {
+  const [handlingId, setHandlingId] = useState<number | null>(null);
+
   const toggleActive = async (id: number) => {
     const res = await fetch(`/api/admin/users/${id}/toggle`, {
       method: 'PATCH',
@@ -37,56 +42,152 @@ export function AdminUsersPanel({
     await onReload();
   };
 
+  const markResetHandled = async (id: number) => {
+    setHandlingId(id);
+    try {
+      const res = await fetch(`/api/admin/support/${id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: 'replied' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onToast(data.error || 'تعذر تحديث حالة الطلب.');
+        return;
+      }
+      onToast('تمت معالجة طلب استعادة كلمة المرور');
+      await onReload();
+    } finally {
+      setHandlingId(null);
+    }
+  };
+
+  const pendingResets = resetRequests.filter((r) => r.status !== 'replied').length;
+
   return (
-    <div className="bg-white border border-stone-200 rounded-2xl overflow-hidden">
-      <div className="px-5 py-4 border-b border-stone-200">
-        <h3 className="text-base font-extrabold text-stone-900">
-          إدارة المستخدمين ({usersList.length})
-        </h3>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-right text-sm">
-          <thead className="bg-stone-50 text-xs text-stone-500 border-b border-stone-200">
-            <tr>
-              <th className="py-3 px-4">الاسم</th>
-              <th className="py-3 px-4">البريد الإلكتروني</th>
-              <th className="py-3 px-4">الهاتف</th>
-              <th className="py-3 px-4">الدور</th>
-              <th className="py-3 px-4">الحالة</th>
-              <th className="py-3 px-4">إجراء</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-stone-100">
-            {usersList.map((u) => (
-              <tr key={u.id}>
-                <td className="py-3 px-4 font-bold text-stone-900">{u.name}</td>
-                <td className="py-3 px-4 text-xs text-stone-600">{u.email}</td>
-                <td className="py-3 px-4 text-xs font-mono-nums">
-                  {u.phone || '—'}
-                </td>
-                <td className="py-3 px-4 text-xs font-semibold">
-                  {getRoleLabel(u.role)}
-                </td>
-                <td className="py-3 px-4 text-xs font-bold">
-                  {u.isActive ? (
-                    <span className="text-emerald-800">نشط</span>
-                  ) : (
-                    <span className="text-rose-700">موقوف</span>
+    <div className="space-y-5">
+      <div className="bg-white border border-amber-200 rounded-2xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-amber-200 bg-amber-50">
+          <h3 className="text-base font-extrabold text-stone-900 inline-flex items-center gap-2">
+            <span>طلبات استعادة كلمة المرور ({resetRequests.length})</span>
+            {pendingResets > 0 && (
+              <span className="rounded-full bg-rose-600 text-white text-[11px] font-extrabold px-2 py-0.5">
+                {pendingResets} جديد
+              </span>
+            )}
+          </h3>
+          <p className="text-xs text-stone-600 mt-1">
+            الطلبات الواردة من زر «نسيت كلمة المرور» في شاشة الدخول، مع بيانات
+            الحساب المرتبط بالرقم أو البريد المُدخل.
+          </p>
+        </div>
+
+        {resetRequests.length === 0 ? (
+          <p className="p-6 text-center text-sm text-stone-500">
+            لا توجد طلبات استعادة كلمة مرور حالياً.
+          </p>
+        ) : (
+          <ul className="divide-y divide-stone-100">
+            {resetRequests.map((r) => {
+              const replied = r.status === 'replied';
+              return (
+                <li key={r.id} className="p-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-stone-900 break-all">
+                        {r.phone || 'بدون بيانات تواصل'}
+                      </p>
+                      <p className="text-[11px] text-stone-500">
+                        {r.createdAt
+                          ? new Date(r.createdAt).toLocaleString('ar-EG')
+                          : '—'}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${
+                        replied
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-rose-50 text-rose-700 border-rose-200'
+                      }`}
+                    >
+                      {replied ? 'تمت المعالجة' : 'قيد الانتظار'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-stone-700 bg-stone-50 border border-stone-200 rounded-lg p-3 whitespace-pre-line break-words">
+                    {r.message}
+                  </p>
+                  {!replied && (
+                    <button
+                      type="button"
+                      disabled={handlingId === r.id}
+                      onClick={() => markResetHandled(r.id)}
+                      className="px-3 py-1.5 text-xs font-bold text-white bg-emerald-900 hover:bg-emerald-800 disabled:opacity-60 rounded-lg"
+                    >
+                      {handlingId === r.id
+                        ? 'جارٍ التحديث...'
+                        : 'تمت المعالجة'}
+                    </button>
                   )}
-                </td>
-                <td className="py-3 px-4">
-                  <button
-                    type="button"
-                    onClick={() => toggleActive(u.id)}
-                    className="px-3 py-1.5 text-xs font-bold border border-stone-300 rounded-lg hover:bg-stone-100"
-                  >
-                    {u.isActive ? 'إيقاف' : 'تفعيل'}
-                  </button>
-                </td>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <div className="bg-white border border-stone-200 rounded-2xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-stone-200">
+          <h3 className="text-base font-extrabold text-stone-900">
+            إدارة المستخدمين ({usersList.length})
+          </h3>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-right text-sm">
+            <thead className="bg-stone-50 text-xs text-stone-500 border-b border-stone-200">
+              <tr>
+                <th className="py-3 px-4">الاسم</th>
+                <th className="py-3 px-4">البريد الإلكتروني</th>
+                <th className="py-3 px-4">الهاتف</th>
+                <th className="py-3 px-4">الدور</th>
+                <th className="py-3 px-4">الحالة</th>
+                <th className="py-3 px-4">إجراء</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {usersList.map((u) => (
+                <tr key={u.id}>
+                  <td className="py-3 px-4 font-bold text-stone-900">{u.name}</td>
+                  <td className="py-3 px-4 text-xs text-stone-600">{u.email}</td>
+                  <td className="py-3 px-4 text-xs font-mono-nums">
+                    {u.phone || '—'}
+                  </td>
+                  <td className="py-3 px-4 text-xs font-semibold">
+                    {getRoleLabel(u.role)}
+                  </td>
+                  <td className="py-3 px-4 text-xs font-bold">
+                    {u.isActive ? (
+                      <span className="text-emerald-800">نشط</span>
+                    ) : (
+                      <span className="text-rose-700">موقوف</span>
+                    )}
+                  </td>
+                  <td className="py-3 px-4">
+                    <button
+                      type="button"
+                      onClick={() => toggleActive(u.id)}
+                      className="px-3 py-1.5 text-xs font-bold border border-stone-300 rounded-lg hover:bg-stone-100"
+                    >
+                      {u.isActive ? 'إيقاف' : 'تفعيل'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
@@ -772,7 +873,7 @@ export function AdminSlidersPanel({
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [imageUrl, setImageUrl] = useState(
-    `${import.meta.env.BASE_URL}src/assets/images/slider_wholesale_pantry_1794832543519.jpg`
+    '/src/assets/images/slider_wholesale_pantry_1794832543519.jpg'
   );
   const [linkSection, setLinkSection] = useState('latest');
 

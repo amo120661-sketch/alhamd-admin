@@ -27,7 +27,7 @@ import type {
   SupportMessageRecord,
   TopOffer,
 } from '../types/store';
-import { formatCurrency, getOrderStatusLabel } from '../utils/storeLogic';
+import { formatCurrency, getOrderStatusLabel, PASSWORD_RESET_SUBJECT } from '../utils/storeLogic';
 import {
   AdminOrdersPanel,
   AdminProductsPanel,
@@ -114,6 +114,16 @@ export function AdminDashboard() {
   const isAuthorized =
     Boolean(user) && (user?.role === 'admin' || user?.role === 'manager');
   const currency = settings?.currency || 'ج.م';
+
+  // فصل طلبات استعادة كلمة المرور عن رسائل الدعم العادية
+  const passwordResetRequests = useMemo(
+    () => supportList.filter((s) => s.name === PASSWORD_RESET_SUBJECT),
+    [supportList]
+  );
+  const supportOnlyList = useMemo(
+    () => supportList.filter((s) => s.name !== PASSWORD_RESET_SUBJECT),
+    [supportList]
+  );
 
   const loadAdminData = useCallback(async () => {
     if (!token || !isAuthorized) return;
@@ -649,6 +659,7 @@ export function AdminDashboard() {
             <AdminUsersPanel
               token={token}
               usersList={usersList}
+              resetRequests={passwordResetRequests}
               onReload={loadAdminData}
               onToast={showToast}
             />
@@ -657,7 +668,7 @@ export function AdminDashboard() {
           {activeTab === 'support' && token && (
             <AdminSupportAndChatPanel
               token={token}
-              supportMessages={supportList}
+              supportMessages={supportOnlyList}
               chatSessions={chatSessions}
               onReload={loadAdminData}
               onToast={showToast}
