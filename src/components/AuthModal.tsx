@@ -881,6 +881,7 @@ export function AuthModal({ onAuthenticated }: AuthModalProps) {
                           type="text"
                           required
                           autoFocus
+                          autoComplete="off"
                           value={identifier}
                           onChange={(e) => setIdentifier(e.target.value)}
                           placeholder="01012345678 أو name@example.com"
@@ -970,6 +971,8 @@ export function AuthModal({ onAuthenticated }: AuthModalProps) {
                       setMode('forgot');
                       setErrorMsg(null);
                       setForgotSent(false);
+                      // لا نعبّئ بيانات الدخول السابقة؛ يكتب المستخدم الرقم أو البريد يدوياً
+                      setIdentifier('');
                     }}
                     className="self-start text-xs font-bold text-emerald-800 hover:text-emerald-600 underline underline-offset-2"
                   >

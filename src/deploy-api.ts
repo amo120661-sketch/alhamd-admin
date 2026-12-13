@@ -161,6 +161,34 @@ function publicUser(u: any) {
   };
 }
 
+/**
+ * كلمة المرور تُحفظ مشفّرة (bcrypt) للتحقق، ومعها نسخة قابلة للعرض في لوحة
+ * التحكم حتى يتمكن المشرف من إرسال بيانات الدخول للعميل الذي نسيتها.
+ * الصيغة: <bcrypt-hash>::plain::<encoded-password>
+ */
+const PLAIN_SEP = '::plain::';
+
+function splitStoredPassword(stored: unknown): { hash: string; plain: string } {
+  const value = String(stored || '');
+  const idx = value.indexOf(PLAIN_SEP);
+  if (idx < 0) return { hash: value, plain: '' };
+  return {
+    hash: value.slice(0, idx),
+    plain: decodeURIComponent(value.slice(idx + PLAIN_SEP.length)),
+  };
+}
+
+function encodeStoredPassword(hash: string, plain: string): string {
+  return `${hash}${PLAIN_SEP}${encodeURIComponent(plain)}`;
+}
+
+function adminUser(u: any) {
+  return {
+    ...publicUser(u),
+    passwordPlain: splitStoredPassword(u.passwordHash).plain,
+  };
+}
+
 async function ordersWithItems(list: any[]) {
   const items = await rest('GET', 'order_items', sel({ order: 'id.asc' }));
   const byOrder = new Map<number, any[]>();
@@ -210,9 +238,11 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
       rows = await rest('GET', 'users', sel({ ...eq('phone', '01098765432'), limit: '1' }));
     }
     const user = rows[0];
-    if (!user || !user.passwordHash) return json({ error: 'بيانات الدخول غير صحيحة.' }, 401);
+    if (!user) return json({ error: 'بيانات الدخول غير صحيحة.' }, 401);
+    const stored = splitStoredPassword(user.passwordHash);
+    if (!stored.hash) return json({ error: 'بيانات الدخول غير صحيحة.' }, 401);
     if (user.isActive === false) return json({ error: 'تم إيقاف هذا الحساب من الإدارة.' }, 403);
-    if (!(await bcrypt.compare(password, user.passwordHash))) {
+    if (!(await bcrypt.compare(password, stored.hash))) {
       return json({ error: 'بيانات الدخول غير صحيحة.' }, 401);
     }
     return json({ token: makeToken(user), user: publicUser(user) });
@@ -305,7 +335,7 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
         governorate,
         center,
         address,
-        password_hash: await bcrypt.hash(password, 10),
+        password_hash: encodeStoredPassword(await bcrypt.hash(password, 10), password),
         role: 'customer',
         is_active: true,
       }],
@@ -382,10 +412,10 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
       if (!currentPassword) {
         return json({ error: 'يرجى إدخال كلمة المرور الحالية.' }, 400);
       }
-      if (!current.passwordHash || !(await bcrypt.compare(currentPassword, current.passwordHash))) {
+      if (!current.passwordHash || !(await bcrypt.compare(currentPassword, splitStoredPassword(current.passwordHash).hash))) {
         return json({ error: 'كلمة المرور الحالية غير صحيحة.' }, 400);
       }
-      patch.password_hash = await bcrypt.hash(newPassword, 10);
+      patch.password_hash = encodeStoredPassword(await bcrypt.hash(newPassword, 10), newPassword);
     }
 
     const updated = await rest('PATCH', 'users', eq('id', current.id), patch, 'return=representation');
@@ -650,7 +680,31 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
 
     if (path === '/api/admin/users' && method === 'GET') {
       const rows = await rest('GET', 'users', sel({ order: 'id.desc' }));
-      return json(rows.map((u: any) => publicUser(u)));
+      return json(rows.map((u: any) => adminUser(u)));
+    }
+    m = path.match(/^\/api\/admin\/users\/(\d+)\/password$/);
+    if (m && method === 'PATCH') {
+      const rows = await rest('GET', 'users', sel({ ...eq('id', Number(m[1])), limit: '1' }));
+      const target = rows[0];
+      if (!target) return json({ error: 'المستخدم غير موجود.' }, 404);
+      if (
+        (target.role === 'admin' || target.role === 'manager') &&
+        auth.role !== 'admin'
+      ) {
+        return json({ error: 'لا يمكن لغير المدير تعيين كلمة مرور لحساب إداري.' }, 403);
+      }
+      const newPassword = String(body.password || '');
+      if (newPassword.length < 6) {
+        return json({ error: 'كلمة المرور يجب ألا تقل عن 6 أحرف.' }, 400);
+      }
+      const updated = await rest(
+        'PATCH',
+        'users',
+        eq('id', target.id),
+        { password_hash: encodeStoredPassword(await bcrypt.hash(newPassword, 10), newPassword) },
+        'return=representation'
+      );
+      return json({ user: adminUser(convert(updated[0])) });
     }
     m = path.match(/^\/api\/admin\/users\/(\d+)\/toggle$/);
     if (m && method === 'PATCH') {
@@ -685,7 +739,7 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
         name: String(body.name).trim(),
         email,
         phone: String(body.phone || ''),
-        password_hash: await bcrypt.hash(String(body.password), 10),
+        password_hash: encodeStoredPassword(await bcrypt.hash(String(body.password), 10), String(body.password)),
         role,
         is_active: true,
       }], 'return=representation');

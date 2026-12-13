@@ -27,6 +27,45 @@ export function AdminUsersPanel({
   onToast: (msg: string) => void;
 }) {
   const [handlingId, setHandlingId] = useState<number | null>(null);
+  const [passwordUser, setPasswordUser] = useState<AdminUserRecord | null>(null);
+  const [passwordDraft, setPasswordDraft] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
+
+  const openPasswordDialog = (u: AdminUserRecord) => {
+    setPasswordUser(u);
+    setPasswordDraft(u.passwordPlain || '');
+  };
+
+  const savePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordUser) return;
+    if (passwordDraft.length < 6) {
+      onToast('كلمة المرور يجب ألا تقل عن 6 أحرف.');
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      const res = await fetch(`/api/admin/users/${passwordUser.id}/password`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ password: passwordDraft }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onToast(data.error || 'تعذر تعيين كلمة المرور.');
+        return;
+      }
+      onToast('تم تعيين كلمة المرور، يمكنك إرسالها للعميل');
+      setPasswordUser(null);
+      setPasswordDraft('');
+      await onReload();
+    } finally {
+      setSavingPassword(false);
+    }
+  };
 
   const toggleActive = async (id: number) => {
     const res = await fetch(`/api/admin/users/${id}/toggle`, {
@@ -143,6 +182,10 @@ export function AdminUsersPanel({
           <h3 className="text-base font-extrabold text-stone-900">
             إدارة المستخدمين ({usersList.length})
           </h3>
+          <p className="text-xs text-stone-500 mt-1">
+            كلمة المرور ظاهرة للمشرف حتى يتمكن من إرسال بيانات الدخول للعميل
+            الذي نسيها، ويمكن تعيين كلمة مرور جديدة لأي حساب.
+          </p>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-right text-sm">
@@ -151,6 +194,7 @@ export function AdminUsersPanel({
                 <th className="py-3 px-4">الاسم</th>
                 <th className="py-3 px-4">البريد الإلكتروني</th>
                 <th className="py-3 px-4">الهاتف</th>
+                <th className="py-3 px-4">كلمة المرور</th>
                 <th className="py-3 px-4">الدور</th>
                 <th className="py-3 px-4">الحالة</th>
                 <th className="py-3 px-4">إجراء</th>
@@ -163,6 +207,28 @@ export function AdminUsersPanel({
                   <td className="py-3 px-4 text-xs text-stone-600">{u.email}</td>
                   <td className="py-3 px-4 text-xs font-mono-nums">
                     {u.phone || '—'}
+                  </td>
+                  <td className="py-3 px-4 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span
+                        dir="ltr"
+                        className="font-mono-nums font-bold text-stone-900 break-all"
+                      >
+                        {u.passwordPlain || '—'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openPasswordDialog(u)}
+                        className="shrink-0 px-2 py-1 text-[11px] font-bold text-emerald-900 border border-emerald-300 bg-emerald-50 rounded-lg hover:bg-emerald-100"
+                      >
+                        {u.passwordPlain ? 'تعديل' : 'تعيين'}
+                      </button>
+                    </div>
+                    {!u.passwordPlain && (
+                      <span className="block text-[10px] text-stone-400 mt-0.5">
+                        كلمة المرور القديمة مشفّرة — عيّن واحدة جديدة
+                      </span>
+                    )}
                   </td>
                   <td className="py-3 px-4 text-xs font-semibold">
                     {getRoleLabel(u.role)}
@@ -189,6 +255,69 @@ export function AdminUsersPanel({
           </table>
         </div>
       </div>
+
+      {passwordUser && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="تعيين كلمة مرور المستخدم"
+        >
+          <form
+            onSubmit={savePassword}
+            className="bg-white rounded-2xl border border-stone-200 w-full max-w-sm p-5 space-y-4"
+          >
+            <div>
+              <h4 className="text-base font-extrabold text-stone-900">
+                تعيين كلمة مرور
+              </h4>
+              <p className="text-xs text-stone-500 mt-1 break-all">
+                {passwordUser.name} · {passwordUser.phone || passwordUser.email}
+              </p>
+            </div>
+            <div>
+              <label htmlFor="admin-user-password" className="block text-xs font-bold text-stone-700 mb-1">
+                كلمة المرور الجديدة
+              </label>
+              <input
+                id="admin-user-password"
+                type="text"
+                required
+                minLength={6}
+                autoFocus
+                dir="ltr"
+                value={passwordDraft}
+                onChange={(e) => setPasswordDraft(e.target.value)}
+                placeholder="6 أحرف على الأقل"
+                className="w-full px-3.5 py-2.5 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-800 font-mono-nums"
+              />
+              <p className="text-[11px] text-stone-500 mt-1">
+                ستُعرض كلمة المرور في الجدول لتتمكن من إرسالها للعميل مع رقم
+                هاتفه أو بريده.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={savingPassword}
+                className="flex-1 py-2.5 text-sm font-bold text-white bg-emerald-900 hover:bg-emerald-800 disabled:opacity-60 rounded-lg"
+              >
+                {savingPassword ? 'جارٍ الحفظ...' : 'حفظ كلمة المرور'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPasswordUser(null);
+                  setPasswordDraft('');
+                }}
+                className="py-2.5 px-4 text-sm font-bold text-stone-700 border border-stone-300 rounded-lg hover:bg-stone-100"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

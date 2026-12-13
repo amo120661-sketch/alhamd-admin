@@ -132,6 +132,8 @@ export interface AdminUserRecord {
   role: string;
   isActive: boolean;
   createdAt: string;
+  /** كلمة المرور كما عيّنها العميل أو المشرف (لإرسال بيانات الدخول عند الحاجة) */
+  passwordPlain?: string;
 }
 
 export interface AdminOverviewStats {
