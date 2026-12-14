@@ -27,7 +27,12 @@ import type {
   SupportMessageRecord,
   TopOffer,
 } from '../types/store';
-import { formatCurrency, getOrderStatusLabel, PASSWORD_RESET_SUBJECT } from '../utils/storeLogic';
+import {
+  CALL_SCHEDULE_SUBJECT,
+  formatCurrency,
+  getOrderStatusLabel,
+  PASSWORD_RESET_SUBJECT,
+} from '../utils/storeLogic';
 import {
   AdminOrdersPanel,
   AdminProductsPanel,
@@ -62,7 +67,7 @@ const MENU_ITEMS: {
   { id: 'products', label: 'إدارة المنتجات', icon: Package },
   { id: 'orders', label: 'إدارة الطلبات', icon: ShoppingCart },
   { id: 'users', label: 'إدارة المستخدمين', icon: Users },
-  { id: 'support', label: 'رسائل الدعم المستلمة', icon: MessageSquare },
+  { id: 'support', label: 'إدارة الدعم', icon: MessageSquare },
   { id: 'admins', label: 'إضافة مديرين', icon: UserPlus },
   { id: 'settings', label: 'إعدادات المتجر', icon: Settings },
   { id: 'social', label: 'روابط التواصل الاجتماعي', icon: Share2 },
@@ -121,7 +126,12 @@ export function AdminDashboard() {
     [supportList]
   );
   const supportOnlyList = useMemo(
-    () => supportList.filter((s) => s.name !== PASSWORD_RESET_SUBJECT),
+    () =>
+      supportList.filter(
+        (s) =>
+          s.name !== PASSWORD_RESET_SUBJECT &&
+          s.name !== CALL_SCHEDULE_SUBJECT
+      ),
     [supportList]
   );
 

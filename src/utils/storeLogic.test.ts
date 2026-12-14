@@ -2,14 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateCartTotals,
+  currentCairoTime,
   filterProducts,
   formatCurrency,
   getCartonBottles,
   getCartUnitPrice,
   getEffectiveUnitPrice,
   getItemBottles,
+  isWithinCallWindow,
   nextSlideIndex,
   validateCheckoutInput,
+  validateProfileInput,
   type StoreProduct,
 } from './storeLogic';
 
@@ -73,10 +76,10 @@ test('calculateCartTotals computes subtotal, delivery fee, free threshold, and w
 });
 
 test('getCartUnitPrice uses explicit purchase type (piece vs carton)', () => {
-  // قطعة = سعر الزجاجة دائماً، حتى لو وصلت الكمية لحد الكرتونة
+  // قطعة = سعر القطعة، مع تطبيق سعر الجملة تلقائياً عند بلوغ عدد الكرتونة
   assert.equal(getCartUnitPrice(oliveOil, 1, 'piece'), 280);
-  assert.equal(getCartUnitPrice(oliveOil, 12, 'piece'), 280);
-  assert.equal(getCartUnitPrice(mangoJuice, 24, 'piece'), 35);
+  assert.equal(getCartUnitPrice(oliveOil, 12, 'piece'), 240);
+  assert.equal(getCartUnitPrice(mangoJuice, 24, 'piece'), 28);
   // كرتونة = سعر الكرتونة كاملة (الكمية تُحسب كراتين)
   assert.equal(getCartUnitPrice(oliveOil, 1, 'carton'), 1440);
   assert.equal(getCartUnitPrice(mangoJuice, 2, 'carton'), 336);
@@ -135,6 +138,9 @@ test('filterProducts filters by category, juice flag, and search text', () => {
   assert.equal(filterProducts(all, { onlyJuices: true }).length, 1);
   assert.equal(filterProducts(all, { searchQuery: 'مانجو' })[0].id, 2);
   assert.equal(filterProducts(all, { searchQuery: 'غير موجود' }).length, 0);
+  // البحث يتسامح مع الهمزات والتاء المربوطة
+  assert.equal(filterProducts(all, { searchQuery: 'زيت زيتون بكر ممتاز' })[0].id, 1);
+  assert.equal(filterProducts(all, { searchQuery: 'زيتة' }).length, 0);
 });
 
 test('validateCheckoutInput rejects invalid or empty fields and accepts valid COD payload', () => {
@@ -185,4 +191,66 @@ test('nextSlideIndex wraps forward and backward cleanly', () => {
 test('formatCurrency formats integer and decimal amounts cleanly', () => {
   assert.equal(formatCurrency(1250), '1,250 ج.م');
   assert.equal(formatCurrency(35.5), '35.50 ج.م');
+});
+
+test('validateProfileInput requires a valid name, 11-digit phone and full address', () => {
+  assert.equal(
+    validateProfileInput({
+      name: 'م',
+      phone: '01012345678',
+      governorate: 'القاهرة',
+      center: 'مدينة نصر',
+      address: 'شارع عباس العقاد',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateProfileInput({
+      name: 'محمد أحمد',
+      phone: '0101234',
+      governorate: 'القاهرة',
+      center: 'مدينة نصر',
+      address: 'شارع عباس العقاد',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateProfileInput({
+      name: 'محمد أحمد',
+      phone: '01012345678',
+      governorate: '',
+      center: 'مدينة نصر',
+      address: 'شارع عباس العقاد',
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateProfileInput({
+      name: 'محمد أحمد',
+      phone: '010 1234 5678',
+      governorate: 'القاهرة',
+      center: 'مدينة نصر',
+      address: 'شارع عباس العقاد',
+    }).valid,
+    true
+  );
+});
+
+test('currentCairoTime uses Africa/Cairo regardless of machine timezone', () => {
+  // 07:30 UTC = 09:30 بتوقيت القاهرة شتاءً
+  assert.equal(currentCairoTime(new Date('2026-12-14T07:30:00Z')), '09:30');
+});
+
+test('isWithinCallWindow enables the call button only inside the admin window', () => {
+  const day = { start: '09:00', end: '18:00' };
+  assert.equal(isWithinCallWindow(day, new Date('2026-12-14T07:30:00Z')), true); // 09:30
+  assert.equal(isWithinCallWindow(day, new Date('2026-12-14T06:59:00Z')), false); // 08:59
+  assert.equal(isWithinCallWindow(day, new Date('2026-12-14T16:30:00Z')), false); // 18:30
+  // نافذة تمتد عبر منتصف الليل
+  const night = { start: '22:00', end: '06:00' };
+  assert.equal(isWithinCallWindow(night, new Date('2026-12-14T21:00:00Z')), true); // 23:00
+  assert.equal(isWithinCallWindow(night, new Date('2026-12-15T01:00:00Z')), true); // 03:00
+  assert.equal(isWithinCallWindow(night, new Date('2026-12-14T10:00:00Z')), false); // 12:00
+  // نفس الساعة للبداية والنهاية = متاح طوال اليوم
+  assert.equal(isWithinCallWindow({ start: '00:00', end: '00:00' }, new Date('2026-12-14T10:00:00Z')), true);
 });

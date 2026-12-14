@@ -1,4 +1,4 @@
-import { Plus, Send, Trash2, Upload } from 'lucide-react';
+import { Clock, Plus, Send, Trash2, Upload } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import type {
   AdminUserRecord,
@@ -8,7 +8,12 @@ import type {
   SupportMessageRecord,
   TopOffer,
 } from '../../types/store';
-import { getRoleLabel } from '../../utils/storeLogic';
+import {
+  DEFAULT_CALL_END,
+  DEFAULT_CALL_START,
+  getRoleLabel,
+  type CallSchedule,
+} from '../../utils/storeLogic';
 import { ImageWithFallback } from '../ImageWithFallback';
 
 // 1. Users Panel
@@ -341,6 +346,50 @@ export function AdminSupportAndChatPanel({
   );
   const [replyText, setReplyText] = useState('');
 
+  // ساعات تفعيل زر المكالمة في المتجر
+  const [callSchedule, setCallSchedule] = useState<CallSchedule>({
+    start: DEFAULT_CALL_START,
+    end: DEFAULT_CALL_END,
+  });
+  const [savingSchedule, setSavingSchedule] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/admin/support/call-schedule', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: CallSchedule | null) => {
+        if (data?.start && data?.end) setCallSchedule(data);
+      })
+      .catch(() => {
+        // الإعداد الافتراضي يبقى سارياً عند تعذر القراءة
+      });
+  }, [token]);
+
+  const saveCallSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSchedule(true);
+    try {
+      const res = await fetch('/api/admin/support/call-schedule', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(callSchedule),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onToast(data.error || 'تعذر حفظ أوقات المكالمة.');
+        return;
+      }
+      setCallSchedule({ start: data.start, end: data.end });
+      onToast('تم حفظ أوقات تفعيل المكالمة بنجاح');
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
   useEffect(() => {
     if (!selectedSessionId && chatSessions.length > 0) {
       setSelectedSessionId(chatSessions[0].sessionId);
@@ -387,6 +436,75 @@ export function AdminSupportAndChatPanel({
 
   return (
     <div className="space-y-6">
+      {/* أوقات تفعيل زر المكالمة العادية في المتجر */}
+      <div className="bg-white border border-stone-200 rounded-2xl p-5">
+        <div className="flex items-center gap-2 mb-1">
+          <Clock className="w-5 h-5 text-emerald-800" />
+          <h3 className="text-base font-extrabold text-stone-900">
+            أوقات تفعيل المكالمة الهاتفية
+          </h3>
+        </div>
+        <p className="text-xs text-stone-500 mb-4">
+          زر «اتصل الان» في نافذة دعم المتجر يعمل فقط داخل هذه الفترة
+          (بتوقيت القاهرة). خارجها تظهر رسالة بأن التواصل غير متاح مع بيان
+          الساعات.
+        </p>
+        <form
+          onSubmit={saveCallSchedule}
+          className="flex flex-wrap items-end gap-3"
+        >
+          <div>
+            <label
+              htmlFor="call-start"
+              className="block text-xs font-bold text-stone-700 mb-1"
+            >
+              من الساعة
+            </label>
+            <input
+              id="call-start"
+              type="time"
+              required
+              value={callSchedule.start}
+              onChange={(e) =>
+                setCallSchedule((s) => ({ ...s, start: e.target.value }))
+              }
+              className="px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-800"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="call-end"
+              className="block text-xs font-bold text-stone-700 mb-1"
+            >
+              إلى الساعة
+            </label>
+            <input
+              id="call-end"
+              type="time"
+              required
+              value={callSchedule.end}
+              onChange={(e) =>
+                setCallSchedule((s) => ({ ...s, end: e.target.value }))
+              }
+              className="px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-800"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={savingSchedule}
+            className="px-5 py-2 text-sm font-bold text-white bg-emerald-900 hover:bg-emerald-800 disabled:opacity-60 rounded-lg"
+          >
+            {savingSchedule ? 'جارٍ الحفظ...' : 'حفظ الأوقات'}
+          </button>
+          <span className="text-xs text-stone-500 font-mono-nums">
+            الحالي: {callSchedule.start} — {callSchedule.end}
+          </span>
+        </form>
+        <p className="text-[11px] text-stone-400 mt-3">
+          لتفعيل المكالمة طوال اليوم اجعل البداية والنهاية نفس الساعة.
+        </p>
+      </div>
+
       {/* Live Customer Chat Inbox */}
       <div className="bg-white border border-stone-200 rounded-2xl overflow-hidden">
         <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between">
@@ -496,7 +614,7 @@ export function AdminSupportAndChatPanel({
       <div className="bg-white border border-stone-200 rounded-2xl overflow-hidden">
         <div className="px-5 py-4 border-b border-stone-200">
           <h3 className="text-base font-extrabold text-stone-900">
-            رسائل الدعم المستلمة ({supportMessages.length})
+            إدارة الدعم — الرسائل المستلمة ({supportMessages.length})
           </h3>
         </div>
         {supportMessages.length === 0 ? (

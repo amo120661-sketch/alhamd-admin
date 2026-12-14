@@ -1,5 +1,11 @@
 import bcrypt from 'bcryptjs';
-import { PASSWORD_RESET_NOTICE, PASSWORD_RESET_SUBJECT } from './utils/storeLogic';
+import {
+  CALL_SCHEDULE_SUBJECT,
+  DEFAULT_CALL_END,
+  DEFAULT_CALL_START,
+  PASSWORD_RESET_NOTICE,
+  PASSWORD_RESET_SUBJECT,
+} from './utils/storeLogic';
 
 // cliente REST مباشر إلى Supabase — يجعل صفحات GitHub Pages تعمل بدون سيرفر خارجي
 const REST = 'https://vvoybpgxftsouscxplrr.supabase.co/rest/v1';
@@ -88,6 +94,35 @@ const sel = (params: Record<string, string> = {}) =>
 const eq = (field: string, value: string | number | boolean) => ({
   [field]: `eq.${String(value)}`,
 });
+
+/** الساعات التي يفعّل فيها المشرف زر المكالمة في المتجر */
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function parseCallSchedule(row: any): { start: string; end: string } {
+  try {
+    const parsed = JSON.parse(String(row?.message || '{}'));
+    return {
+      start: TIME_RE.test(String(parsed.start)) ? String(parsed.start) : DEFAULT_CALL_START,
+      end: TIME_RE.test(String(parsed.end)) ? String(parsed.end) : DEFAULT_CALL_END,
+    };
+  } catch {
+    return { start: DEFAULT_CALL_START, end: DEFAULT_CALL_END };
+  }
+}
+
+async function getCallSchedule(): Promise<{ start: string; end: string }> {
+  try {
+    const rows = await rest(
+      'GET',
+      'support_messages',
+      sel({ ...eq('name', CALL_SCHEDULE_SUBJECT), order: 'id.desc', limit: '1' })
+    );
+    return rows.length ? parseCallSchedule(rows[0]) : { start: DEFAULT_CALL_START, end: DEFAULT_CALL_END };
+  } catch {
+    // أي خلل في القراءة يعيد الإعداد الافتراضي بدل كسر المتجر
+    return { start: DEFAULT_CALL_START, end: DEFAULT_CALL_END };
+  }
+}
 
 function makeToken(u: any): string {
   const payload = {
@@ -526,6 +561,11 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
     return json(await ordersWithItems(list));
   }
 
+  // ساعات تفعيل زر المكالمة — عامة ليقرأها المتجر قبل فتح نافذة الدعم
+  if (path === '/api/support/call-status' && method === 'GET') {
+    return json(await getCallSchedule());
+  }
+
   if (path === '/api/support' && method === 'POST') {
     const created = await rest(
       'POST',
@@ -760,6 +800,49 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
     if (path === '/api/admin/support' && method === 'GET') {
       return json(await rest('GET', 'support_messages', sel({ order: 'id.desc' })));
     }
+
+    // إعداد وقت تفعيل زر «اتصل الان» داخل قسم إدارة الدعم
+    if (path === '/api/admin/support/call-schedule' && method === 'GET') {
+      return json(await getCallSchedule());
+    }
+    if (path === '/api/admin/support/call-schedule' && method === 'PUT') {
+      const start = String(body.start || '');
+      const end = String(body.end || '');
+      if (!TIME_RE.test(start) || !TIME_RE.test(end)) {
+        return json({ error: 'يرجى إدخال وقت صحيح بصيغة 09:00.' }, 400);
+      }
+      const payload = {
+        name: CALL_SCHEDULE_SUBJECT,
+        phone: '',
+        message: JSON.stringify({ start, end }),
+        status: 'setting',
+        admin_reply: '',
+      };
+      const existing = await rest(
+        'GET',
+        'support_messages',
+        sel({ ...eq('name', CALL_SCHEDULE_SUBJECT), order: 'id.desc', limit: '1' })
+      );
+      if (existing.length) {
+        const updated = await rest(
+          'PATCH',
+          'support_messages',
+          eq('id', existing[0].id),
+          payload,
+          'return=representation'
+        );
+        return json(parseCallSchedule(updated[0]));
+      }
+      const created = await rest(
+        'POST',
+        'support_messages',
+        '',
+        [payload],
+        'return=representation'
+      );
+      return json(parseCallSchedule(created[0]));
+    }
+
     m = path.match(/^\/api\/admin\/support\/(\d+)$/);
     if (m && method === 'PATCH') {
       const patch: Record<string, unknown> = {};

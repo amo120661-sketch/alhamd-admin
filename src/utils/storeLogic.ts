@@ -31,6 +31,54 @@ export const PASSWORD_RESET_SUBJECT = 'طلب استعادة كلمة المرو
 export const PASSWORD_RESET_NOTICE =
   'سيقوم الدعم بالتواصل معك في اقرب وقت.';
 
+/** رقم دعم المتجر المستخدم في نافذة الدعم (واتساب + مكالمة هاتفية) */
+export const SUPPORT_PHONE = '01159226624';
+export const SUPPORT_WHATSAPP_URL = 'https://wa.me/201159226624';
+export const SUPPORT_TEL_URL = 'tel:01159226624';
+
+/**
+ * يُخزَّن جدول إعدادات المكالمة كصف مميّز داخل support_messages لأن مفتاح
+ * REST المتاح لا يسمح بإضافة عمود جديد؛ يُستبعد هذا الصف من قائمة الرسائل.
+ */
+export const CALL_SCHEDULE_SUBJECT = '__alhamd_call_schedule__';
+export const DEFAULT_CALL_START = '09:00';
+export const DEFAULT_CALL_END = '18:00';
+
+export interface CallSchedule {
+  start: string;
+  end: string;
+}
+
+/** الوقت الحالي بتوقيت القاهرة بصيغة HH:MM (يتجاهل التوقيت الصيفي القديم) */
+export function currentCairoTime(at: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Cairo',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(at);
+  const hour = parts.find((p) => p.type === 'hour')?.value || '00';
+  const minute = parts.find((p) => p.type === 'minute')?.value || '00';
+  return `${hour === '24' ? '00' : hour}:${minute}`;
+}
+
+/**
+ * يحدد ما إذا كان زر «اتصل الان» مفعّلاً حسب الفترة التي يعيّنها المشرف.
+ * الفترة التي تبدأ وتنتهي في نفس الساعة تعني متاح طوال اليوم، وتدعم
+ * أيضاً الفترات التي تمتد عبر منتصف الليل (مثل 22:00 إلى 06:00).
+ */
+export function isWithinCallWindow(
+  schedule: CallSchedule,
+  at: Date = new Date()
+): boolean {
+  const { start, end } = schedule;
+  if (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) return false;
+  if (start === end) return true;
+  const now = currentCairoTime(at);
+  if (start < end) return now >= start && now < end;
+  return now >= start || now < end;
+}
+
 export interface CartItem {
   product: StoreProduct;
   /** عدد القطع/الزجاجات أو عدد الكراتين حسب نوع الشراء */
