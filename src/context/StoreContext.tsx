@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import type {
   AuthUser,
   Category,
+  OrderRecord,
   SliderImage,
   StoreDataPayload,
   StoreSettings,
@@ -27,7 +28,14 @@ interface StoreContextValue {
 
   user: AuthUser | null;
   token: string | null;
-  loginWithPassword: (identifier: string, password: string) => Promise<AuthUser>;
+  /** true بعد التأكد من حالة تسجيل الدخول (تُستخدم لفتح صفحة الدخول عند بدء المتجر) */
+  authReady: boolean;
+  loginWithPassword: (
+    identifier: string,
+    password: string,
+    /** حفظ الجلسة بعد إغلاق المتصفح (تذكرني) */
+    remember?: boolean
+  ) => Promise<AuthUser>;
   registerAccount: (input: {
     name: string;
     storeName: string;
@@ -37,10 +45,30 @@ interface StoreContextValue {
     center: string;
     address: string;
   }) => Promise<AuthUser>;
+  /** تعديل بيانات الحساب، وتغيير كلمة المرور عند تمرير currentPassword/newPassword */
+  updateAccount: (input: {
+    name?: string;
+    storeName?: string;
+    phone?: string;
+    governorate?: string;
+    center?: string;
+    address?: string;
+    currentPassword?: string;
+    newPassword?: string;
+  }) => Promise<AuthUser>;
   logout: () => Promise<void>;
 
   cart: CartItem[];
   totals: CartTotals;
+
+  /**
+   * وضع الشراء: يبدأ عند الضغط على «شراء الآن» في أي منتج،
+   * فيتحول زر الشراء إلى أزرار + و − في كل منتجات المتجر مع شريط السلة أسفل الشاشة.
+   */
+  isPurchaseMode: boolean;
+  startPurchaseMode: () => void;
+  exitPurchaseMode: () => void;
+
   addToCart: (
     product: StoreProduct,
     quantity?: number,
@@ -70,8 +98,11 @@ interface StoreContextValue {
   openCheckout: (items: CartItem[]) => void;
   closeCheckout: () => void;
 
-  isChatOpen: boolean;
-  setIsChatOpen: (open: boolean) => void;
+  /** شراء مباشر فوري ببيانات الحساب المسجل دون خطوات إضافية */
+  placeOrderNow: (items: CartItem[]) => Promise<void>;
+  lastOrder: OrderRecord | null;
+  orderError: string | null;
+  clearOrderResult: () => void;
 
   toastMessage: string | null;
   showToast: (msg: string) => void;
@@ -79,8 +110,11 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
-const TOKEN_KEY = 'alhamd_auth_token';
-const CART_KEY = 'alhamd_cart_v1';
+/** المتجر ولوحة الإدارة على نفس النطاق (GitHub Pages) — نفصل مفاتيح التخزين لكل تطبيق */
+const APP_NAMESPACE = /admin/i.test(import.meta.env.BASE_URL) ? 'admin' : 'store';
+const TOKEN_KEY = `alhamd_${APP_NAMESPACE}_auth_token`;
+const CART_KEY = `alhamd_${APP_NAMESPACE}_cart_v1`;
+const PURCHASE_MODE_KEY = `alhamd_${APP_NAMESPACE}_purchase_mode_v1`;
 
 const normalizePurchaseType = (type?: PurchaseType): PurchaseType =>
   type === 'carton' ? 'carton' : 'piece';
@@ -108,12 +142,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const [token, setToken] = useState<string | null>(() => {
     try {
-      return localStorage.getItem(TOKEN_KEY);
+      return (
+        localStorage.getItem(TOKEN_KEY) ?? sessionStorage.getItem(TOKEN_KEY)
+      );
     } catch {
       return null;
     }
   });
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -127,9 +164,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [selectedProduct, setSelectedProduct] = useState<StoreProduct | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isOffersOpen, setIsOffersOpen] = useState(false);
+  const [isPurchaseMode, setIsPurchaseMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(PURCHASE_MODE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const startPurchaseMode = useCallback(() => setIsPurchaseMode(true), []);
+  const exitPurchaseMode = useCallback(() => setIsPurchaseMode(false), []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PURCHASE_MODE_KEY, isPurchaseMode ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [isPurchaseMode]);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [checkoutItems, setCheckoutItems] = useState<CartItem[] | null>(null);
-  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [lastOrder, setLastOrder] = useState<OrderRecord | null>(null);
+  const [orderError, setOrderError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -173,6 +229,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!token) {
       setUser(null);
+      setAuthReady(true);
       return;
     }
     let cancelled = false;
@@ -186,30 +243,47 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           setUser(data.user);
         } else {
           setToken(null);
-          localStorage.removeItem(TOKEN_KEY);
+          try {
+            localStorage.removeItem(TOKEN_KEY);
+            sessionStorage.removeItem(TOKEN_KEY);
+          } catch {
+            // ignore
+          }
           setUser(null);
         }
       })
       .catch(() => {
         if (!cancelled) setUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setAuthReady(true);
       });
     return () => {
       cancelled = true;
     };
   }, [token]);
 
-  const saveSession = useCallback((newToken: string, newUser: AuthUser) => {
-    setToken(newToken);
-    setUser(newUser);
-    try {
-      localStorage.setItem(TOKEN_KEY, newToken);
-    } catch {
-      // ignore
-    }
-  }, []);
+  const saveSession = useCallback(
+    (newToken: string, newUser: AuthUser, remember = true) => {
+      setToken(newToken);
+      setUser(newUser);
+      try {
+        if (remember) {
+          localStorage.setItem(TOKEN_KEY, newToken);
+          sessionStorage.removeItem(TOKEN_KEY);
+        } else {
+          sessionStorage.setItem(TOKEN_KEY, newToken);
+          localStorage.removeItem(TOKEN_KEY);
+        }
+      } catch {
+        // ignore
+      }
+    },
+    []
+  );
 
   const loginWithPassword = useCallback(
-    async (identifier: string, password: string) => {
+    async (identifier: string, password: string, remember = true) => {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -219,7 +293,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) {
         throw new Error(data.error || 'فشل تسجيل الدخول.');
       }
-      saveSession(data.token, data.user);
+      saveSession(data.token, data.user, remember);
       showToast(`مرحباً بك، ${data.user.name}`);
       return data.user;
     },
@@ -252,11 +326,47 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [saveSession, showToast]
   );
 
+  const updateAccount = useCallback(
+    async (input: {
+      name?: string;
+      storeName?: string;
+      phone?: string;
+      governorate?: string;
+      center?: string;
+      address?: string;
+      currentPassword?: string;
+      newPassword?: string;
+    }) => {
+      if (!token) throw new Error('يرجى تسجيل الدخول للمتابعة.');
+      const res = await fetch('/api/my-profile', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(input),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'تعذر حفظ البيانات.');
+      }
+      setUser(data.user);
+      showToast(
+        input.newPassword
+          ? 'تم تغيير كلمة المرور بنجاح'
+          : 'تم حفظ بيانات حسابك بنجاح'
+      );
+      return data.user as AuthUser;
+    },
+    [token, showToast]
+  );
+
   const logout = useCallback(async () => {
     setToken(null);
     setUser(null);
     try {
       localStorage.removeItem(TOKEN_KEY);
+      sessionStorage.removeItem(TOKEN_KEY);
     } catch {
       // ignore
     }
@@ -288,13 +398,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         return [...prev, { product, quantity: qty, purchaseType: effectiveType }];
       });
-      showToast(
-        `تمت إضافة "${product.name}" ${
-          effectiveType === 'carton' ? 'كرتونة' : 'القطعة'
-        } إلى السلة`
-      );
     },
-    [showToast]
+    []
   );
 
   const updateCartQty = useCallback(
@@ -338,6 +443,59 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setCheckoutItems(null);
   }, []);
 
+  const clearOrderResult = useCallback(() => {
+    setLastOrder(null);
+    setOrderError(null);
+  }, []);
+
+  const placeOrderNow = useCallback(
+    async (items: CartItem[]) => {
+      setOrderError(null);
+      if (!user) {
+        setIsAuthOpen(true);
+        return;
+      }
+      if (!items.length) return;
+      const address =
+        [user.governorate, user.center, user.address]
+          .map((part) => (part || '').trim())
+          .filter(Boolean)
+          .join(' - ') || (user.address || '');
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      try {
+        const res = await fetch('/api/orders', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            customerName: user.name,
+            customerPhone: user.phone || '',
+            customerAddress: address,
+            notes: '',
+            items: items.map((it) => ({
+              productId: it.product.id,
+              quantity: it.quantity,
+              purchaseType: it.purchaseType,
+            })),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'تعذر إتمام الطلب.');
+        }
+        setLastOrder(data as OrderRecord);
+        showToast(`تم تأكيد الطلب رقم ${data.orderNumber}`);
+      } catch (err) {
+        setOrderError(
+          err instanceof Error ? err.message : 'حدث خطأ أثناء إتمام الطلب.'
+        );
+      }
+    },
+    [user, token, showToast]
+  );
+
   const totals = useMemo(() => {
     const fee = Number(storeData.settings?.deliveryFee ?? 35);
     const threshold = Number(storeData.settings?.freeDeliveryThreshold ?? 600);
@@ -355,11 +513,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     refreshStorefront,
     user,
     token,
+    authReady,
     loginWithPassword,
     registerAccount,
+    updateAccount,
     logout,
     cart,
     totals,
+    isPurchaseMode,
+    startPurchaseMode,
+    exitPurchaseMode,
     addToCart,
     updateCartQty,
     removeFromCart,
@@ -375,8 +538,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     checkoutItems,
     openCheckout,
     closeCheckout,
-    isChatOpen,
-    setIsChatOpen,
+    placeOrderNow,
+    lastOrder,
+    orderError,
+    clearOrderResult,
     toastMessage,
     showToast,
   };

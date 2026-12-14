@@ -583,29 +583,6 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
     return json(convert(created[0]), 201);
   }
 
-  const chatMatch = path.match(/^\/api\/chat\/([^/]+)$/);
-  if (chatMatch && method === 'GET') {
-    const list = await rest('GET', 'chat_messages', sel({ ...eq('session_id', decodeURIComponent(chatMatch[1])), order: 'id.asc' }));
-    return json(list);
-  }
-  if (path === '/api/chat' && method === 'POST') {
-    const created = await rest(
-      'POST',
-      'chat_messages',
-      '',
-      [{
-        session_id: String(body.sessionId || ''),
-        user_id: auth?.id ?? null,
-        sender_name: String(body.senderName || 'زائر المتجر'),
-        sender_role: 'customer',
-        message: String(body.message || ''),
-        is_read: false,
-      }],
-      'return=representation'
-    );
-    return json(convert(created[0]), 201);
-  }
-
   // ===== ADMIN =====
   if (path.startsWith('/api/admin/')) {
     if (!auth || (auth.role !== 'admin' && auth.role !== 'manager')) {
@@ -613,15 +590,13 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
     }
 
     if (path === '/api/admin/overview' && method === 'GET') {
-      const [orders, products, users, support, chats] = await Promise.all([
+      const [orders, products, users, support] = await Promise.all([
         rest('GET', 'orders', sel()),
         rest('GET', 'products', sel()),
         rest('GET', 'users', sel()),
         rest('GET', 'support_messages', sel()),
-        rest('GET', 'chat_messages', sel()),
       ]);
       const totalRevenue = orders.reduce((s: number, o: any) => s + Number(o.totalAmount || 0), 0);
-      const unread = chats.filter((c: any) => c.senderRole === 'customer' && !c.isRead).length;
       return json({
         totalRevenue,
         totalOrders: orders.length,
@@ -629,7 +604,6 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
         totalProducts: products.length,
         totalUsers: users.length,
         unreadSupport: support.filter((s: any) => s.status === 'new').length,
-        unreadChats: unread,
         recentOrders: [...orders].reverse().slice(0, 8),
       });
     }
@@ -850,42 +824,6 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
       if (body.adminReply !== undefined) patch.admin_reply = String(body.adminReply);
       const updated = await rest('PATCH', 'support_messages', eq('id', Number(m[1])), patch, 'return=representation');
       return json(convert(updated[0]));
-    }
-
-    if (path === '/api/admin/chats' && method === 'GET') {
-      const rows = await rest('GET', 'chat_messages', sel({ order: 'id.asc' }));
-      const sessions = new Map<string, any>();
-      for (const msg of rows) {
-        const s = sessions.get(msg.sessionId) ?? {
-          sessionId: msg.sessionId,
-          customerName: 'زائر المتجر',
-          lastMessage: msg.message,
-          lastTime: msg.createdAt,
-          unreadCount: 0,
-          messages: [] as any[],
-        };
-        if (msg.senderRole === 'customer') s.customerName = msg.senderName;
-        s.lastMessage = msg.message;
-        s.lastTime = msg.createdAt;
-        if (msg.senderRole === 'customer' && !msg.isRead) s.unreadCount += 1;
-        s.messages.push(msg);
-        sessions.set(msg.sessionId, s);
-      }
-      return json([...sessions.values()].sort((a, b) => new Date(b.lastTime).getTime() - new Date(a.lastTime).getTime()));
-    }
-    m = path.match(/^\/api\/admin\/chats\/([^/]+)\/reply$/);
-    if (m && method === 'POST') {
-      const sessionId = decodeURIComponent(m[1]);
-      await rest('PATCH', 'chat_messages', eq('session_id', sessionId), { is_read: true });
-      const created = await rest('POST', 'chat_messages', '', [{
-        session_id: sessionId,
-        user_id: auth.id,
-        sender_name: 'إدارة المتجر',
-        sender_role: 'admin',
-        message: String(body.message || ''),
-        is_read: true,
-      }], 'return=representation');
-      return json(convert(created[0]), 201);
     }
 
     if (path === '/api/admin/sliders' && method === 'GET') {

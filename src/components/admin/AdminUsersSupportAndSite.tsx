@@ -1,8 +1,7 @@
-import { Clock, Plus, Send, Trash2, Upload } from 'lucide-react';
+import { Clock, Plus, Trash2, Upload } from 'lucide-react';
 import React, { useEffect, useState } from 'react';
 import type {
   AdminUserRecord,
-  ChatSessionGroup,
   SliderImage,
   StoreSettings,
   SupportMessageRecord,
@@ -327,25 +326,18 @@ export function AdminUsersPanel({
   );
 }
 
-// 2. Support Messages + Live Chat Inbox
-export function AdminSupportAndChatPanel({
+// 2. Support Messages Panel
+export function AdminSupportPanel({
   token,
   supportMessages,
-  chatSessions,
   onReload,
   onToast,
 }: {
   token: string;
   supportMessages: SupportMessageRecord[];
-  chatSessions: ChatSessionGroup[];
   onReload: () => Promise<void>;
   onToast: (msg: string) => void;
 }) {
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
-    chatSessions[0]?.sessionId || null
-  );
-  const [replyText, setReplyText] = useState('');
-
   // ساعات تفعيل زر المكالمة في المتجر
   const [callSchedule, setCallSchedule] = useState<CallSchedule>({
     start: DEFAULT_CALL_START,
@@ -390,16 +382,6 @@ export function AdminSupportAndChatPanel({
     }
   };
 
-  useEffect(() => {
-    if (!selectedSessionId && chatSessions.length > 0) {
-      setSelectedSessionId(chatSessions[0].sessionId);
-    }
-  }, [chatSessions, selectedSessionId]);
-
-  const activeSession = chatSessions.find(
-    (s) => s.sessionId === selectedSessionId
-  );
-
   const handleMarkReplied = async (id: number) => {
     await fetch(`/api/admin/support/${id}`, {
       method: 'PATCH',
@@ -411,27 +393,6 @@ export function AdminSupportAndChatPanel({
     });
     onToast('تم التحديد كـ تم الرد');
     await onReload();
-  };
-
-  const handleSendChatReply = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedSessionId || !replyText.trim()) return;
-    const res = await fetch(
-      `/api/admin/chats/${encodeURIComponent(selectedSessionId)}/reply`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ message: replyText.trim() }),
-      }
-    );
-    if (res.ok) {
-      setReplyText('');
-      onToast('تم إرسال الرد للعميل');
-      await onReload();
-    }
   };
 
   return (
@@ -503,111 +464,6 @@ export function AdminSupportAndChatPanel({
         <p className="text-[11px] text-stone-400 mt-3">
           لتفعيل المكالمة طوال اليوم اجعل البداية والنهاية نفس الساعة.
         </p>
-      </div>
-
-      {/* Live Customer Chat Inbox */}
-      <div className="bg-white border border-stone-200 rounded-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between">
-          <h3 className="text-base font-extrabold text-stone-900">
-            دردشة خدمة العملاء المباشرة ({chatSessions.length})
-          </h3>
-          <button
-            type="button"
-            onClick={onReload}
-            className="text-xs font-bold text-emerald-900 hover:underline"
-          >
-            تحديث المحادثات
-          </button>
-        </div>
-
-        {chatSessions.length === 0 ? (
-          <p className="p-6 text-center text-sm text-stone-500">
-            لا توجد محادثات دردشة حالياً.
-          </p>
-        ) : (
-          <div className="grid md:grid-cols-12 min-h-[320px]">
-            <div className="md:col-span-4 border-b md:border-b-0 md:border-l border-stone-200 divide-y divide-stone-100 max-h-80 overflow-y-auto">
-              {chatSessions.map((sess) => (
-                <button
-                  key={sess.sessionId}
-                  type="button"
-                  onClick={() => setSelectedSessionId(sess.sessionId)}
-                  className={`w-full text-right p-3.5 transition-colors ${
-                    sess.sessionId === selectedSessionId
-                      ? 'bg-emerald-50'
-                      : 'hover:bg-stone-50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-stone-900">
-                      {sess.customerName}
-                    </span>
-                    {sess.unreadCount > 0 && (
-                      <span className="font-mono-nums text-[11px] font-bold text-emerald-900">
-                        {sess.unreadCount} جديد
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-stone-500 truncate mt-1">
-                    {sess.lastMessage}
-                  </p>
-                </button>
-              ))}
-            </div>
-
-            <div className="md:col-span-8 flex flex-col justify-between p-4 bg-stone-50">
-              {activeSession ? (
-                <>
-                  <div className="space-y-2.5 max-h-64 overflow-y-auto mb-3">
-                    {activeSession.messages.map((m) => (
-                      <div
-                        key={m.id}
-                        className={`flex flex-col ${
-                          m.senderRole === 'admin'
-                            ? 'items-start'
-                            : 'items-end'
-                        }`}
-                      >
-                        <span className="text-[10px] text-stone-500 mb-0.5">
-                          {m.senderName}
-                        </span>
-                        <div
-                          className={`px-3 py-2 rounded-xl text-xs sm:text-sm max-w-[80%] ${
-                            m.senderRole === 'admin'
-                              ? 'bg-emerald-900 text-white'
-                              : 'bg-white border border-stone-200 text-stone-900'
-                          }`}
-                        >
-                          {m.message}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <form onSubmit={handleSendChatReply} className="flex gap-2">
-                    <input
-                      type="text"
-                      value={replyText}
-                      onChange={(e) => setReplyText(e.target.value)}
-                      placeholder="اكتب رد خدمة العملاء هنا..."
-                      className="flex-1 px-3 py-2 text-sm bg-white border border-stone-300 rounded-lg"
-                    />
-                    <button
-                      type="submit"
-                      className="px-4 py-2 bg-emerald-900 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1.5"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>رد</span>
-                    </button>
-                  </form>
-                </>
-              ) : (
-                <p className="text-sm text-stone-500 m-auto">
-                  اختر محادثة لعرضها
-                </p>
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Contact Support Form Messages */}

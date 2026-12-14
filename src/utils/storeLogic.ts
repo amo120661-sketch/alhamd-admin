@@ -49,6 +49,16 @@ export interface CallSchedule {
   end: string;
 }
 
+/** عرض أوقات الدعم للعميل بنظام 12 ساعة (ص/م) بدل 24 ساعة */
+export function formatTime12h(hhmm: string): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
+  if (!match) return String(hhmm || '');
+  const hour = Number(match[1]);
+  if (!Number.isFinite(hour) || hour < 0 || hour > 23) return String(hhmm);
+  const suffix = hour < 12 ? 'ص' : 'م';
+  return `${hour % 12 || 12}:${match[2]} ${suffix}`;
+}
+
 /** الوقت الحالي بتوقيت القاهرة بصيغة HH:MM (يتجاهل التوقيت الصيفي القديم) */
 export function currentCairoTime(at: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-GB', {

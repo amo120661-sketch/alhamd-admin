@@ -99,26 +99,6 @@ export interface SupportMessageRecord {
   createdAt: string;
 }
 
-export interface ChatMessageRecord {
-  id: number;
-  sessionId: string;
-  userId: number | null;
-  senderName: string;
-  senderRole: string;
-  message: string;
-  isRead: boolean;
-  createdAt: string;
-}
-
-export interface ChatSessionGroup {
-  sessionId: string;
-  customerName: string;
-  lastMessage: string;
-  lastTime: string;
-  unreadCount: number;
-  messages: ChatMessageRecord[];
-}
-
 export interface AdminUserRecord {
   id: number;
   uid: string;
@@ -143,7 +123,6 @@ export interface AdminOverviewStats {
   totalProducts: number;
   totalUsers: number;
   unreadSupport: number;
-  unreadChats: number;
   recentOrders: OrderRecord[];
 }
 

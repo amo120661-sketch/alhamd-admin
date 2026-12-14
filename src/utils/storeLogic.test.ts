@@ -5,6 +5,7 @@ import {
   currentCairoTime,
   filterProducts,
   formatCurrency,
+  formatTime12h,
   getCartonBottles,
   getCartUnitPrice,
   getEffectiveUnitPrice,
@@ -234,6 +235,13 @@ test('validateProfileInput requires a valid name, 11-digit phone and full addres
     }).valid,
     true
   );
+});
+
+test('formatTime12h shows support hours to customers in 12-hour format', () => {
+  assert.equal(formatTime12h('09:00'), '9:00 ص');
+  assert.equal(formatTime12h('18:00'), '6:00 م');
+  assert.equal(formatTime12h('00:30'), '12:30 ص');
+  assert.equal(formatTime12h('12:00'), '12:00 م');
 });
 
 test('currentCairoTime uses Africa/Cairo regardless of machine timezone', () => {

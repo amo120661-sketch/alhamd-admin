@@ -21,7 +21,6 @@ import { useStore } from '../context/StoreContext';
 import type {
   AdminOverviewStats,
   AdminUserRecord,
-  ChatSessionGroup,
   OrderRecord,
   SliderImage,
   SupportMessageRecord,
@@ -42,7 +41,7 @@ import {
   AdminOffersPanel,
   AdminSettingsPanel,
   AdminSlidersPanel,
-  AdminSupportAndChatPanel,
+  AdminSupportPanel,
   AdminUsersPanel,
 } from './admin/AdminUsersSupportAndSite';
 
@@ -111,7 +110,6 @@ export function AdminDashboard() {
   const [ordersList, setOrdersList] = useState<OrderRecord[]>([]);
   const [usersList, setUsersList] = useState<AdminUserRecord[]>([]);
   const [supportList, setSupportList] = useState<SupportMessageRecord[]>([]);
-  const [chatSessions, setChatSessions] = useState<ChatSessionGroup[]>([]);
   const [adminSliders, setAdminSliders] = useState<SliderImage[]>([]);
   const [adminOffers, setAdminOffers] = useState<TopOffer[]>([]);
   const [loadingAdmin, setLoadingAdmin] = useState(false);
@@ -140,7 +138,7 @@ export function AdminDashboard() {
     setLoadingAdmin(true);
     try {
       const headers = { Authorization: `Bearer ${token}` };
-      const [ov, ord, usr, sup, cht, sld, off] = await Promise.all([
+      const [ov, ord, usr, sup, sld, off] = await Promise.all([
         fetch('/api/admin/overview', { headers }).then((r) =>
           r.ok ? r.json() : null
         ),
@@ -151,9 +149,6 @@ export function AdminDashboard() {
           r.ok ? r.json() : []
         ),
         fetch('/api/admin/support', { headers }).then((r) =>
-          r.ok ? r.json() : []
-        ),
-        fetch('/api/admin/chats', { headers }).then((r) =>
           r.ok ? r.json() : []
         ),
         fetch('/api/admin/sliders', { headers }).then((r) =>
@@ -167,7 +162,6 @@ export function AdminDashboard() {
       setOrdersList(Array.isArray(ord) ? ord : []);
       setUsersList(Array.isArray(usr) ? usr : []);
       setSupportList(Array.isArray(sup) ? sup : []);
-      setChatSessions(Array.isArray(cht) ? cht : []);
       setAdminSliders(Array.isArray(sld) ? sld : []);
       setAdminOffers(Array.isArray(off) ? off : []);
     } finally {
@@ -556,14 +550,6 @@ export function AdminDashboard() {
                     {overview ? overview.unreadSupport : '—'}
                   </p>
                 </div>
-                <div className="bg-white border border-stone-200 rounded-2xl p-5">
-                  <p className="text-xs font-bold text-stone-500">
-                    رسائل الدردشة الواردة
-                  </p>
-                  <p className="mt-2 text-2xl font-extrabold font-mono-nums text-emerald-900">
-                    {overview ? overview.unreadChats : '—'}
-                  </p>
-                </div>
               </div>
 
               {/* Quick Section Cards */}
@@ -676,10 +662,9 @@ export function AdminDashboard() {
           )}
 
           {activeTab === 'support' && token && (
-            <AdminSupportAndChatPanel
+            <AdminSupportPanel
               token={token}
               supportMessages={supportOnlyList}
-              chatSessions={chatSessions}
               onReload={loadAdminData}
               onToast={showToast}
             />

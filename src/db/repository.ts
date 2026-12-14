@@ -1,9 +1,9 @@
+import { isAdminEmail } from '../config.ts';
 import bcrypt from 'bcryptjs';
 import { desc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   categories,
-  chatMessages,
   orderItems,
   orders,
   products,
@@ -135,7 +135,7 @@ async function runSeed(): Promise<void> {
           price: '285',
           wholesalePrice: '1470',
           minWholesaleQty: 6,
-          imageUrl: `${import.meta.env.BASE_URL}src/assets/images/product_olive_oil_1794832545531.jpg`,
+          imageUrl: '/src/assets/images/product_olive_oil_1794832545531.jpg',
           categoryId: catBySlug.get('oils-ghee')?.id ?? null,
           categoryName: 'زيوت و سمن',
           isJuiceSection: false,
@@ -150,7 +150,7 @@ async function runSeed(): Promise<void> {
           price: '360',
           wholesalePrice: '1280',
           minWholesaleQty: 4,
-          imageUrl: `${import.meta.env.BASE_URL}src/assets/images/product_basmati_rice_1794832544609.jpg`,
+          imageUrl: '/src/assets/images/product_basmati_rice_1794832544609.jpg',
           categoryId: catBySlug.get('rice-grains')?.id ?? null,
           categoryName: 'أرز و حبوب',
           isJuiceSection: false,
@@ -165,7 +165,7 @@ async function runSeed(): Promise<void> {
           price: '210',
           wholesalePrice: '1050',
           minWholesaleQty: 6,
-          imageUrl: `${import.meta.env.BASE_URL}src/assets/images/product_clover_honey_1794832548060.jpg`,
+          imageUrl: '/src/assets/images/product_clover_honey_1794832548060.jpg',
           categoryId: catBySlug.get('honey-nuts')?.id ?? null,
           categoryName: 'عسل و مكسرات',
           isJuiceSection: false,
@@ -180,7 +180,7 @@ async function runSeed(): Promise<void> {
           price: '165',
           wholesalePrice: '1104',
           minWholesaleQty: 8,
-          imageUrl: `${import.meta.env.BASE_URL}src/assets/images/product_arabic_coffee_1794832776305.jpg`,
+          imageUrl: '/src/assets/images/product_arabic_coffee_1794832776305.jpg',
           categoryId: catBySlug.get('coffee-spices')?.id ?? null,
           categoryName: 'قهوة و بهارات',
           isJuiceSection: false,
@@ -195,7 +195,7 @@ async function runSeed(): Promise<void> {
           price: '240',
           wholesalePrice: '990',
           minWholesaleQty: 5,
-          imageUrl: `${import.meta.env.BASE_URL}src/assets/images/product_mixed_spices_1794832776606.jpg`,
+          imageUrl: '/src/assets/images/product_mixed_spices_1794832776606.jpg',
           categoryId: catBySlug.get('coffee-spices')?.id ?? null,
           categoryName: 'قهوة و بهارات',
           isJuiceSection: false,
@@ -210,7 +210,7 @@ async function runSeed(): Promise<void> {
           price: '38',
           wholesalePrice: '360',
           minWholesaleQty: 12,
-          imageUrl: `${import.meta.env.BASE_URL}src/assets/images/product_mango_juice_1794832544692.jpg`,
+          imageUrl: '/src/assets/images/product_mango_juice_1794832544692.jpg',
           categoryId: catBySlug.get('juices-drinks')?.id ?? null,
           categoryName: 'عصائر و مشروبات',
           isJuiceSection: true,
@@ -225,7 +225,7 @@ async function runSeed(): Promise<void> {
           price: '45',
           wholesalePrice: '432',
           minWholesaleQty: 12,
-          imageUrl: `${import.meta.env.BASE_URL}src/assets/images/product_pomegranate_juice_1794832545108.jpg`,
+          imageUrl: '/src/assets/images/product_pomegranate_juice_1794832545108.jpg',
           categoryId: catBySlug.get('juices-drinks')?.id ?? null,
           categoryName: 'عصائر و مشروبات',
           isJuiceSection: true,
@@ -240,7 +240,7 @@ async function runSeed(): Promise<void> {
           price: '35',
           wholesalePrice: '336',
           minWholesaleQty: 12,
-          imageUrl: `${import.meta.env.BASE_URL}src/assets/images/product_guava_juice_1794832777616.jpg`,
+          imageUrl: '/src/assets/images/product_guava_juice_1794832777616.jpg',
           categoryId: catBySlug.get('juices-drinks')?.id ?? null,
           categoryName: 'عصائر و مشروبات',
           isJuiceSection: true,
@@ -257,7 +257,7 @@ async function runSeed(): Promise<void> {
         {
           title: 'عروض الجملة والتجزئة على الزيوت والعسل والمواد الغذائية',
           subtitle: 'أسعار تنافسية مباشرة للتجار والعائلات مع خدمة الدفع عند الاستلام',
-          imageUrl: `${import.meta.env.BASE_URL}src/assets/images/slider_wholesale_pantry_1794832543519.jpg`,
+          imageUrl: '/src/assets/images/slider_wholesale_pantry_1794832543519.jpg',
           linkSection: 'latest',
           sortOrder: 1,
           isActive: true,
@@ -265,7 +265,7 @@ async function runSeed(): Promise<void> {
         {
           title: 'تشكيلة العصائر الطبيعية والمشروبات المبردة',
           subtitle: 'مانجو، رمان، وجوافة طبيعية 100% — متوفرة بالقطعة وبالكرتونة',
-          imageUrl: `${import.meta.env.BASE_URL}src/assets/images/slider_fresh_juices_1794832543349.jpg`,
+          imageUrl: '/src/assets/images/slider_fresh_juices_1794832543349.jpg',
           linkSection: 'juices',
           sortOrder: 2,
           isActive: true,
@@ -273,7 +273,7 @@ async function runSeed(): Promise<void> {
         {
           title: 'تجهيزات السوبر ماركت والمطاعم بأعلى جودة',
           subtitle: 'أرز بسمتي، بن عربي، تمور، ومكسرات بخصومات كميات فورية',
-          imageUrl: `${import.meta.env.BASE_URL}src/assets/images/slider_bulk_essentials_1794832544126.jpg`,
+          imageUrl: '/src/assets/images/slider_bulk_essentials_1794832544126.jpg',
           linkSection: 'categories',
           sortOrder: 3,
           isActive: true,
@@ -315,7 +315,7 @@ export async function getOrCreateFirebaseUser(
       .where(eq(users.email, cleanEmail))
       .limit(1);
 
-    const isPrimaryOwner = cleanEmail === 'amn2asayed@gmail.com';
+    const isPrimaryOwner = isAdminEmail(cleanEmail);
 
     if (existingByEmail.length > 0) {
       const updated = await db
@@ -403,7 +403,6 @@ export async function getAdminOverviewStats() {
       productAgg,
       userAgg,
       supportAgg,
-      unreadChatAgg,
       recentOrders,
     ] = await Promise.all([
       db
@@ -422,10 +421,6 @@ export async function getAdminOverviewStats() {
         .select({ count: sql<number>`COUNT(*)::int` })
         .from(supportMessages)
         .where(eq(supportMessages.status, 'new')),
-      db
-        .select({ count: sql<number>`COUNT(*)::int` })
-        .from(chatMessages)
-        .where(eq(chatMessages.isRead, false)),
       db.select().from(orders).orderBy(desc(orders.id)).limit(8),
     ]);
 
@@ -436,7 +431,6 @@ export async function getAdminOverviewStats() {
       totalProducts: productAgg[0]?.count ?? 0,
       totalUsers: userAgg[0]?.count ?? 0,
       unreadSupport: supportAgg[0]?.count ?? 0,
-      unreadChats: unreadChatAgg[0]?.count ?? 0,
       recentOrders: recentOrders.map((o) => ({
         ...o,
         subtotalAmount: Number(o.subtotalAmount),
@@ -483,6 +477,7 @@ export async function createOrderWithItems(input: {
       quantity: number;
       unitPrice: number;
       subtotal: number;
+      purchaseType: 'piece' | 'carton';
     }[] = [];
 
     for (const item of input.items) {
@@ -503,6 +498,7 @@ export async function createOrderWithItems(input: {
         quantity: qty,
         unitPrice,
         subtotal: lineSub,
+        purchaseType,
       });
     }
 
@@ -542,6 +538,7 @@ export async function createOrderWithItems(input: {
         quantity: it.quantity,
         unitPrice: it.unitPrice.toFixed(2),
         subtotal: it.subtotal.toFixed(2),
+        purchaseType: it.purchaseType,
       }))
     );
 
