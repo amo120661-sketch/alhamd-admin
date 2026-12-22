@@ -30,6 +30,7 @@ export function AuthModal({ onAuthenticated }: AuthModalProps) {
   const {
     isAuthOpen,
     setIsAuthOpen,
+    authTab,
     user,
     token,
     settings,
@@ -58,6 +59,10 @@ export function AuthModal({ onAuthenticated }: AuthModalProps) {
 
   // تبويبات الحساب: الطلبات أولاً عند فتح الملف الشخصي
   const [tab, setTab] = useState<'profile' | 'orders'>('orders');
+
+  useEffect(() => {
+    if (isAuthOpen && user) setTab(authTab);
+  }, [isAuthOpen, user, authTab]);
 
   const [profileName, setProfileName] = useState('');
   const [profileStoreName, setProfileStoreName] = useState('');
@@ -273,7 +278,9 @@ export function AuthModal({ onAuthenticated }: AuthModalProps) {
           <div className="min-w-0">
             <h2 className="text-lg font-extrabold text-stone-900">
               {user
-                ? 'حسابي وطلباتي'
+                ? tab === 'orders'
+                  ? 'طلباتي'
+                  : 'حسابي'
                 : mode === 'login'
                   ? 'تسجيل الدخول'
                   : mode === 'register'
@@ -318,32 +325,23 @@ export function AuthModal({ onAuthenticated }: AuthModalProps) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-1 p-1 bg-stone-100 rounded-xl">
+              {tab === 'orders' ? (
                 <button
                   type="button"
                   onClick={() => setTab('profile')}
-                  className={`py-2 text-xs font-bold rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 ${
-                    tab === 'profile'
-                      ? 'bg-white text-stone-900 shadow-xs'
-                      : 'text-stone-600 hover:text-stone-900'
-                  }`}
+                  className="self-start text-xs font-bold text-emerald-900 hover:underline"
                 >
-                  <UserIcon className="w-3.5 h-3.5" />
-                  بياناتي
+                  عرض بيانات الحساب
                 </button>
+              ) : (
                 <button
                   type="button"
                   onClick={() => setTab('orders')}
-                  className={`py-2 text-xs font-bold rounded-lg transition-colors inline-flex items-center justify-center gap-1.5 ${
-                    tab === 'orders'
-                      ? 'bg-white text-stone-900 shadow-xs'
-                      : 'text-stone-600 hover:text-stone-900'
-                  }`}
+                  className="self-start text-xs font-bold text-emerald-900 hover:underline"
                 >
-                  <Package className="w-3.5 h-3.5" />
-                  طلباتي
+                  عرض طلباتي
                 </button>
-              </div>
+              )}
 
               {tab === 'profile' ? (
                 <div className="space-y-5">

@@ -177,6 +177,34 @@ export function hasMinimumInvoice(items: CartItem[]): boolean {
   return getCartSubtotal(items) >= MIN_INVOICE_TOTAL;
 }
 
+/** عناصر العروض: منتجات عليها خصم يحدده المدير */
+export function hasOfferItems(items: CartItem[]): boolean {
+  return items.some((i) => Boolean(String(i.product.discountValue || '').trim()));
+}
+
+/** إجمالي السلة بدون منتجات العروض */
+export function getNonOfferSubtotal(items: CartItem[]): number {
+  return getCartSubtotal(
+    items.filter((i) => !Boolean(String(i.product.discountValue || '').trim()))
+  );
+}
+
+/**
+ * قاعدة شراء العرض: إذا كانت السلة تحتوي على عرض، فيجب أن تكون قيمة
+ * المنتجات الأخرى (غير العروض) >= الحد الأدنى للفاتورة.
+ * أي: سعر العرض + منتجات أخرى بقيمة الحد الأدنى للفاتورة على الأقل.
+ */
+export function getOfferMinimumError(
+  items: CartItem[],
+  currency = 'ج.م'
+): string | null {
+  if (!hasOfferItems(items)) return null;
+  const nonOfferSubtotal = getNonOfferSubtotal(items);
+  if (nonOfferSubtotal >= MIN_INVOICE_TOTAL) return null;
+  const remaining = Math.round((MIN_INVOICE_TOTAL - nonOfferSubtotal) * 100) / 100;
+  return `لشراء العرض يجب إضافة منتجات أخرى (غير العروض) بقيمة الحد الأدنى للفاتورة ${formatCurrency(MIN_INVOICE_TOTAL, currency)}. متبقٍ ${formatCurrency(remaining, currency)}.`;
+}
+
 /** عدد الزجاجات الفعلي في العنصر (كرتونة = عدد الكراتين × زجاجات الكرتونة) */
 export function getItemBottles(item: CartItem): number {
   const qty = Math.max(0, Math.floor(item.quantity));
@@ -294,6 +322,10 @@ export function validateCheckoutInput(input: OrderValidationInput): {
         MIN_INVOICE_TOTAL
       )}. أضف منتجات بقيمة ${formatCurrency(remaining)} لإتمام الطلب.`,
     };
+  }
+  const offerError = getOfferMinimumError(input.items);
+  if (offerError) {
+    return { valid: false, error: offerError };
   }
   const name = (input.customerName || '').trim();
   const phone = (input.customerPhone || '').trim();

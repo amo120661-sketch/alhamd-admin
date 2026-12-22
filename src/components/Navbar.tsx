@@ -1,4 +1,4 @@
-import { Home, LayoutGrid, LogIn, ShoppingBag, Tag, User as UserIcon } from 'lucide-react';
+import { Home, LayoutGrid, LogIn, Package, ShoppingBag, Tag, User as UserIcon } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { ImageWithFallback } from './ImageWithFallback';
 
@@ -15,6 +15,7 @@ export function Navbar({ onNavigateHome, onNavigateCategories }: NavbarProps) {
     setIsCartOpen,
     setIsOffersOpen,
     setIsAuthOpen,
+    openAuth,
   } = useStore();
 
   return (
@@ -79,6 +80,14 @@ export function Navbar({ onNavigateHome, onNavigateCategories }: NavbarProps) {
             <span className="text-xs bg-emerald-900 text-white px-1.5 py-0.5 rounded-md">
               {totals.itemCount}
             </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openAuth('orders')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold text-stone-700 rounded-lg"
+          >
+            <Package className="w-4 h-4" />
+            <span>طلباتي</span>
           </button>
         </nav>
 

@@ -11,7 +11,6 @@ import {
   Share2,
   ShieldCheck,
   ShoppingCart,
-  Tag,
   UserPlus,
   Users,
   X,
@@ -24,7 +23,6 @@ import type {
   OrderRecord,
   SliderImage,
   SupportMessageRecord,
-  TopOffer,
 } from '../types/store';
 import {
   CALL_SCHEDULE_SUBJECT,
@@ -36,9 +34,9 @@ import {
   AdminOrdersPanel,
   AdminProductsPanel,
 } from './admin/AdminCatalogAndOrders';
+import { AdminReportsPanel } from './admin/AdminReports';
 import {
   AdminManagersPanel,
-  AdminOffersPanel,
   AdminSettingsPanel,
   AdminSlidersPanel,
   AdminSupportPanel,
@@ -51,11 +49,11 @@ type AdminTab =
   | 'orders'
   | 'users'
   | 'support'
+  | 'reports'
   | 'admins'
   | 'settings'
   | 'social'
-  | 'sliders'
-  | 'offers';
+  | 'sliders';
 
 const MENU_ITEMS: {
   id: AdminTab;
@@ -67,11 +65,11 @@ const MENU_ITEMS: {
   { id: 'orders', label: 'إدارة الطلبات', icon: ShoppingCart },
   { id: 'users', label: 'إدارة المستخدمين', icon: Users },
   { id: 'support', label: 'إدارة الدعم', icon: MessageSquare },
+  { id: 'reports', label: 'التقارير وتصدير البيانات', icon: BarChart3 },
   { id: 'admins', label: 'إضافة مديرين', icon: UserPlus },
   { id: 'settings', label: 'إعدادات المتجر', icon: Settings },
   { id: 'social', label: 'روابط التواصل الاجتماعي', icon: Share2 },
   { id: 'sliders', label: 'إدارة صور السلايدر', icon: ImageIcon },
-  { id: 'offers', label: 'العروض في أعلى الموقع', icon: Tag },
 ];
 
 export function AdminDashboard() {
@@ -111,7 +109,6 @@ export function AdminDashboard() {
   const [usersList, setUsersList] = useState<AdminUserRecord[]>([]);
   const [supportList, setSupportList] = useState<SupportMessageRecord[]>([]);
   const [adminSliders, setAdminSliders] = useState<SliderImage[]>([]);
-  const [adminOffers, setAdminOffers] = useState<TopOffer[]>([]);
   const [loadingAdmin, setLoadingAdmin] = useState(false);
 
   const isAuthorized =
@@ -138,7 +135,7 @@ export function AdminDashboard() {
     setLoadingAdmin(true);
     try {
       const headers = { Authorization: `Bearer ${token}` };
-      const [ov, ord, usr, sup, sld, off] = await Promise.all([
+      const [ov, ord, usr, sup, sld] = await Promise.all([
         fetch('/api/admin/overview', { headers }).then((r) =>
           r.ok ? r.json() : null
         ),
@@ -154,16 +151,12 @@ export function AdminDashboard() {
         fetch('/api/admin/sliders', { headers }).then((r) =>
           r.ok ? r.json() : []
         ),
-        fetch('/api/admin/offers', { headers }).then((r) =>
-          r.ok ? r.json() : []
-        ),
       ]);
       if (ov) setOverview(ov);
       setOrdersList(Array.isArray(ord) ? ord : []);
       setUsersList(Array.isArray(usr) ? usr : []);
       setSupportList(Array.isArray(sup) ? sup : []);
       setAdminSliders(Array.isArray(sld) ? sld : []);
-      setAdminOffers(Array.isArray(off) ? off : []);
     } finally {
       setLoadingAdmin(false);
     }
@@ -552,6 +545,35 @@ export function AdminDashboard() {
                 </div>
               </div>
 
+              {/* ملخص تقارير الطلبات */}
+              <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-sm font-extrabold text-stone-900">تقارير الطلبات</h2>
+                  <button type="button" onClick={() => setActiveTab('reports')} className="text-xs font-bold text-emerald-900 hover:underline">
+                    عرض التقارير الكاملة
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="rounded-xl bg-stone-50 border border-stone-200 p-4">
+                    <p className="text-xs font-bold text-stone-500">إجمالي الطلبات</p>
+                    <p className="mt-1 text-xl font-extrabold font-mono-nums text-stone-900">{ordersList.length || (overview?.totalOrders ?? 0)}</p>
+                  </div>
+                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4">
+                    <p className="text-xs font-bold text-emerald-800">منتهية (تم التوصيل)</p>
+                    <p className="mt-1 text-xl font-extrabold font-mono-nums text-emerald-900">{ordersList.filter((o) => o.status === 'delivered' || o.status === 'completed').length}</p>
+                  </div>
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 p-4">
+                    <p className="text-xs font-bold text-rose-700">ملغاة</p>
+                    <p className="mt-1 text-xl font-extrabold font-mono-nums text-rose-800">{ordersList.filter((o) => o.status === 'cancelled').length}</p>
+                  </div>
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 p-4">
+                    <p className="text-xs font-bold text-amber-800">قيد التنفيذ</p>
+                    <p className="mt-1 text-xl font-extrabold font-mono-nums text-amber-900">{ordersList.filter((o) => !['delivered','completed','cancelled'].includes(o.status)).length}</p>
+                  </div>
+                </div>
+                <p className="text-[11px] text-stone-500">* تفاصيل الطلبات الملغاة/المنتهية مع تواريخ طلب العميل متاحة في تبويب «التقارير وتصدير البيانات».</p>
+              </div>
+
               {/* Quick Section Cards */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {MENU_ITEMS.filter((m) => m.id !== 'overview').map((item) => {
@@ -670,6 +692,18 @@ export function AdminDashboard() {
             />
           )}
 
+          {activeTab === 'reports' && token && (
+            <AdminReportsPanel
+              token={token}
+              orders={ordersList}
+              users={usersList}
+              products={products}
+              currency={currency}
+              onReload={handleRefreshAll}
+              onToast={showToast}
+            />
+          )}
+
           {activeTab === 'admins' && token && (
             <AdminManagersPanel
               token={token}
@@ -703,15 +737,6 @@ export function AdminDashboard() {
             <AdminSlidersPanel
               token={token}
               sliders={adminSliders}
-              onReload={handleRefreshAll}
-              onToast={showToast}
-            />
-          )}
-
-          {activeTab === 'offers' && token && (
-            <AdminOffersPanel
-              token={token}
-              offers={adminOffers}
               onReload={handleRefreshAll}
               onToast={showToast}
             />

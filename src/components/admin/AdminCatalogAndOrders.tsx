@@ -11,35 +11,35 @@ import { ImageWithFallback } from '../ImageWithFallback';
 const PRESET_IMAGES = [
   {
     label: 'زيت زيتون',
-    url: `${import.meta.env.BASE_URL}src/assets/images/product_olive_oil_1794832545531.jpg`,
+    url: '/src/assets/images/product_olive_oil_1794832545531.jpg',
   },
   {
     label: 'أرز بسمتي',
-    url: `${import.meta.env.BASE_URL}src/assets/images/product_basmati_rice_1794832544609.jpg`,
+    url: '/src/assets/images/product_basmati_rice_1794832544609.jpg',
   },
   {
     label: 'عسل طبيعي',
-    url: `${import.meta.env.BASE_URL}src/assets/images/product_clover_honey_1794832548060.jpg`,
+    url: '/src/assets/images/product_clover_honey_1794832548060.jpg',
   },
   {
     label: 'قهوة عربية',
-    url: `${import.meta.env.BASE_URL}src/assets/images/product_arabic_coffee_1794832776305.jpg`,
+    url: '/src/assets/images/product_arabic_coffee_1794832776305.jpg',
   },
   {
     label: 'بهارات',
-    url: `${import.meta.env.BASE_URL}src/assets/images/product_mixed_spices_1794832776606.jpg`,
+    url: '/src/assets/images/product_mixed_spices_1794832776606.jpg',
   },
   {
     label: 'عصير مانجو',
-    url: `${import.meta.env.BASE_URL}src/assets/images/product_mango_juice_1794832544692.jpg`,
+    url: '/src/assets/images/product_mango_juice_1794832544692.jpg',
   },
   {
     label: 'عصير رمان',
-    url: `${import.meta.env.BASE_URL}src/assets/images/product_pomegranate_juice_1794832545108.jpg`,
+    url: '/src/assets/images/product_pomegranate_juice_1794832545108.jpg',
   },
   {
     label: 'عصير جوافة',
-    url: `${import.meta.env.BASE_URL}src/assets/images/product_guava_juice_1794832777616.jpg`,
+    url: '/src/assets/images/product_guava_juice_1794832777616.jpg',
   },
 ];
 
@@ -74,6 +74,7 @@ export function AdminProductsPanel({
   const [unit, setUnit] = useState('قطعة');
   const [stock, setStock] = useState('50');
   const [isJuiceSection, setIsJuiceSection] = useState(false);
+  const [isFeatured, setIsFeatured] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const [newCatName, setNewCatName] = useState('');
@@ -95,6 +96,7 @@ export function AdminProductsPanel({
     setUnit('قطعة');
     setStock('50');
     setIsJuiceSection(false);
+    setIsFeatured(true);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -138,6 +140,7 @@ export function AdminProductsPanel({
           unit,
           stock: Number(stock) || 50,
           isJuiceSection,
+          isFeatured,
         }),
       });
       const data = await res.json();
@@ -165,6 +168,7 @@ export function AdminProductsPanel({
     setUnit(p.unit);
     setStock(String(p.stock));
     setIsJuiceSection(p.isJuiceSection);
+    setIsFeatured(p.isFeatured !== false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -233,6 +237,15 @@ export function AdminProductsPanel({
   const cartonPriceValue = Number(wholesalePrice) || 0;
   const perBottleInCarton = cartonPriceValue > 0 ? cartonPriceValue / cartonCount : null;
 
+  const syncPiecePriceFromCarton = (carton: string, count: string) => {
+    const c = Number(carton);
+    const n = Number(count);
+    if (c > 0 && n > 0) {
+      const value = Math.round((c / n) * 100) / 100;
+      setPrice(String(value));
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Add/Edit Product Form */}
@@ -292,6 +305,9 @@ export function AdminProductsPanel({
               placeholder="38"
               className="w-full px-3.5 py-2 text-sm border border-stone-300 rounded-lg font-mono-nums focus:outline-none focus:ring-2 focus:ring-emerald-800"
             />
+            <p className="mt-1 text-[11px] text-emerald-800">
+              يُحسب تلقائياً من سعر الكرتونة ÷ عدد الزجاجات (ويمكنك تعديله يدوياً).
+            </p>
           </div>
 
           <div>
@@ -307,7 +323,11 @@ export function AdminProductsPanel({
               step="0.01"
               min="0"
               value={wholesalePrice}
-              onChange={(e) => setWholesalePrice(e.target.value)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setWholesalePrice(v);
+                syncPiecePriceFromCarton(v, minWholesaleQty);
+              }}
               placeholder="360"
               className="w-full px-3.5 py-2 text-sm border border-stone-300 rounded-lg font-mono-nums focus:outline-none focus:ring-2 focus:ring-emerald-800"
             />
@@ -380,7 +400,11 @@ export function AdminProductsPanel({
                 type="number"
                 min="1"
                 value={minWholesaleQty}
-                onChange={(e) => setMinWholesaleQty(e.target.value)}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setMinWholesaleQty(v);
+                  syncPiecePriceFromCarton(wholesalePrice, v);
+                }}
                 className="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg font-mono-nums"
               />
             </div>
@@ -503,15 +527,21 @@ export function AdminProductsPanel({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-          <label className="inline-flex items-center gap-2 text-sm font-semibold text-stone-800 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isJuiceSection}
-              onChange={(e) => setIsJuiceSection(e.target.checked)}
-              className="w-4 h-4 rounded accent-emerald-800"
-            />
-            <span>إظهار في قسم عصائر ومشروبات</span>
-          </label>
+          <div className="space-y-2">
+            <label className="inline-flex items-center gap-2 text-sm font-semibold text-stone-800 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isFeatured}
+                onChange={(e) => setIsFeatured(e.target.checked)}
+                className="w-4 h-4 rounded accent-emerald-800"
+              />
+              <span>إظهار في عروض المنتجات (أسفل واجهة المتجر)</span>
+            </label>
+            <p className="text-[11px] text-stone-500 pr-6">
+              المنتجات المحددة تظهر للعميل في قسم «عروض المنتجات» أسفل الصفحة
+              الرئيسية.
+            </p>
+          </div>
 
           <button
             type="submit"

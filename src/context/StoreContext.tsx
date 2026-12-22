@@ -93,6 +93,8 @@ interface StoreContextValue {
 
   isAuthOpen: boolean;
   setIsAuthOpen: (open: boolean) => void;
+  authTab: 'profile' | 'orders';
+  openAuth: (tab?: 'profile' | 'orders') => void;
 
   checkoutItems: CartItem[] | null;
   openCheckout: (items: CartItem[]) => void;
@@ -183,6 +185,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isPurchaseMode]);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [authTab, setAuthTab] = useState<'profile' | 'orders'>('profile');
+  const openAuth = useCallback((tab: 'profile' | 'orders' = 'profile') => {
+    setAuthTab(tab);
+    setIsAuthOpen(true);
+  }, []);
   const [checkoutItems, setCheckoutItems] = useState<CartItem[] | null>(null);
   const [lastOrder, setLastOrder] = useState<OrderRecord | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
@@ -535,6 +542,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setIsOffersOpen,
     isAuthOpen,
     setIsAuthOpen,
+    authTab,
+    openAuth,
     checkoutItems,
     openCheckout,
     closeCheckout,

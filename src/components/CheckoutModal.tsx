@@ -1,11 +1,12 @@
-import { Banknote, CheckCircle2, X } from 'lucide-react';
-import React, { useEffect, useState } from 'react';
+import { Banknote, CheckCircle2, MapPin, Phone, UserRound, X } from 'lucide-react';
+import React, { useState } from 'react';
 import { useStore } from '../context/StoreContext';
 import type { OrderRecord } from '../types/store';
 import {
   calculateCartTotals,
   formatCurrency,
   getCartUnitPrice,
+  getOfferMinimumError,
   MIN_INVOICE_TOTAL,
   validateCheckoutInput,
 } from '../utils/storeLogic';
@@ -19,25 +20,17 @@ export function CheckoutModal() {
     settings,
     cart,
     clearCart,
+    exitPurchaseMode,
+    setIsAuthOpen,
     showToast,
   } = useStore();
 
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [customerAddress, setCustomerAddress] = useState('');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(
     null
   );
-
-  useEffect(() => {
-    if (user) {
-      setCustomerName((prev) => prev || user.name || '');
-      setCustomerPhone((prev) => prev || user.phone || '');
-    }
-  }, [user]);
 
   if (!checkoutItems && !confirmedOrder) return null;
 
@@ -48,10 +41,36 @@ export function CheckoutModal() {
     ? calculateCartTotals(checkoutItems, feeConfig, freeThreshold)
     : null;
   const minimumReached = Boolean(totals && totals.subtotal >= MIN_INVOICE_TOTAL);
+  const offerRuleError = checkoutItems ? getOfferMinimumError(checkoutItems, currency) : null;
+  const canSubmitOrder = minimumReached && !offerRuleError;
+
+  // بيانات التوصيل تُجلب تلقائياً من حساب العميل — بدون أي حقول إدخال
+  const customerName = (user?.name || '').trim();
+  const customerPhone = (user?.phone || '').trim();
+  const customerAddress =
+    [user?.governorate, user?.center, user?.address]
+      .map((part) => (part || '').trim())
+      .filter(Boolean)
+      .join(' - ') || '';
+  const missingFields = [
+    !customerName ? 'الاسم' : '',
+    !customerPhone ? 'رقم الهاتف' : '',
+    !customerAddress ? 'العنوان' : '',
+  ].filter(Boolean);
+  const accountComplete = missingFields.length === 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!checkoutItems) return;
+
+    if (!accountComplete) {
+      setErrorMsg(
+        `بيانات حسابك غير مكتملة (${missingFields.join(
+          '، '
+        )}). اضغط «استكمال بيانات الحساب» لإضافتها ثم أعد المحاولة.`
+      );
+      return;
+    }
 
     const validation = validateCheckoutInput({
       customerName,
@@ -97,6 +116,7 @@ export function CheckoutModal() {
         const cartIds = new Set(cart.map((c) => c.product.id));
         if (checkoutItems.every((c) => cartIds.has(c.product.id))) {
           clearCart();
+          exitPurchaseMode();
         }
       }
       setConfirmedOrder(data);
@@ -121,8 +141,8 @@ export function CheckoutModal() {
       aria-modal="true"
       aria-label="إتمام الطلب"
     >
-      <div className="bg-white border border-stone-200 rounded-2xl max-w-xl w-full overflow-hidden my-auto">
-        <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between">
+      <div className="bg-white border border-stone-200 rounded-2xl max-w-xl w-full overflow-hidden my-auto max-h-[90vh] flex flex-col">
+        <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between shrink-0">
           <h2 className="text-lg font-extrabold text-stone-900">
             {confirmedOrder ? 'تم تأكيد الطلب بنجاح' : 'إتمام الطلب'}
           </h2>
@@ -137,7 +157,7 @@ export function CheckoutModal() {
         </div>
 
         {confirmedOrder ? (
-          <div className="p-6 space-y-5 text-center">
+          <div className="p-6 space-y-5 text-center overflow-y-auto">
             <CheckCircle2 className="w-14 h-14 text-emerald-700 mx-auto" />
             <div>
               <p className="text-sm text-stone-600">رقم الطلب المرجعي</p>
@@ -181,7 +201,11 @@ export function CheckoutModal() {
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <form
+            onSubmit={handleSubmit}
+            className="flex flex-col flex-1 min-h-0"
+          >
+            <div className="p-6 space-y-4 overflow-y-auto flex-1">
             {/* COD Payment Method Callout */}
             <div className="flex items-center gap-3 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
               <Banknote className="w-5 h-5 text-emerald-800 shrink-0" />
@@ -197,12 +221,12 @@ export function CheckoutModal() {
 
             {checkoutItems && totals && (
               <div className="bg-stone-50 border border-stone-200 rounded-xl p-4 space-y-2">
-                {minimumReached ? (
+                {minimumReached && !offerRuleError ? (
                   <div className="flex items-center justify-center gap-2 rounded-lg bg-emerald-600 text-white px-3 py-2 text-xs font-extrabold">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>تم الحد الأدنى للفاتوه</span>
+                    <span>تم الوصول للحد الأدنى للفاتورة</span>
                   </div>
-                ) : (
+                ) : !minimumReached ? (
                   <p className="rounded-lg bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2 text-xs font-bold">
                     الحد الأدنى للفاتورة {formatCurrency(MIN_INVOICE_TOTAL, currency)} — أضف منتجات بقيمة{' '}
                     {formatCurrency(
@@ -210,6 +234,10 @@ export function CheckoutModal() {
                       currency
                     )}{' '}
                     لإتمام الطلب.
+                  </p>
+                ) : (
+                  <p className="rounded-lg bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2 text-xs font-bold leading-relaxed">
+                    {offerRuleError}
                   </p>
                 )}
                 <p className="text-xs font-bold text-stone-500">ملخص المنتجات</p>
@@ -253,97 +281,132 @@ export function CheckoutModal() {
               </div>
             )}
 
-            <div className="space-y-3">
-              <div>
-                <label
-                  htmlFor="checkout-name"
-                  className="block text-xs font-bold text-stone-700 mb-1"
-                >
-                  الاسم الكامل
-                </label>
-                <input
-                  id="checkout-name"
-                  type="text"
-                  required
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="مثال: أحمد محمود السيد"
-                  className="w-full px-3.5 py-2.5 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-800"
-                />
+            {/* بيانات التوصيل تُعرض للقراءة فقط وتُجلب من حساب العميل */}
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-extrabold text-emerald-950 inline-flex items-center gap-1.5">
+                  <UserRound className="w-4 h-4 shrink-0" />
+                  <span>بيانات التوصيل من حسابك</span>
+                </p>
+                <span className="text-[10px] font-bold text-emerald-800 bg-white border border-emerald-200 rounded-full px-2 py-0.5 whitespace-nowrap">
+                  تُجلب تلقائياً
+                </span>
               </div>
 
-              <div>
-                <label
-                  htmlFor="checkout-phone"
-                  className="block text-xs font-bold text-stone-700 mb-1"
-                >
-                  رقم الهاتف للتواصل
-                </label>
-                <input
-                  id="checkout-phone"
-                  type="tel"
-                  required
-                  value={customerPhone}
-                  onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="01012345678"
-                  className="w-full px-3.5 py-2.5 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-800"
-                />
+              <div className="grid sm:grid-cols-2 gap-2.5 text-sm">
+                <div className="flex items-start gap-1.5">
+                  <UserRound className="w-3.5 h-3.5 mt-0.5 text-emerald-700 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold text-stone-500">الاسم</p>
+                    <p
+                      className={`font-bold truncate ${
+                        customerName ? 'text-stone-900' : 'text-amber-700'
+                      }`}
+                    >
+                      {customerName || 'غير مسجل'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-1.5">
+                  <Phone className="w-3.5 h-3.5 mt-0.5 text-emerald-700 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold text-stone-500">
+                      رقم الهاتف
+                    </p>
+                    <p
+                      dir="ltr"
+                      className={`font-bold truncate text-right ${
+                        customerPhone ? 'text-stone-900 font-mono-nums' : 'text-amber-700'
+                      }`}
+                    >
+                      {customerPhone || 'غير مسجل'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-1.5 sm:col-span-2">
+                  <MapPin className="w-3.5 h-3.5 mt-0.5 text-emerald-700 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold text-stone-500">
+                      عنوان التوصيل
+                    </p>
+                    <p
+                      className={`font-bold leading-snug ${
+                        customerAddress ? 'text-stone-900' : 'text-amber-700'
+                      }`}
+                    >
+                      {customerAddress || 'غير مسجل'}
+                    </p>
+                  </div>
+                </div>
               </div>
 
-              <div>
-                <label
-                  htmlFor="checkout-address"
-                  className="block text-xs font-bold text-stone-700 mb-1"
-                >
-                  عنوان التوصيل بالتفصيل
-                </label>
-                <textarea
-                  id="checkout-address"
-                  required
-                  rows={2}
-                  value={customerAddress}
-                  onChange={(e) => setCustomerAddress(e.target.value)}
-                  placeholder="المحافظة، المدينة، الشارع، رقم العمارة والشقة"
-                  className="w-full px-3.5 py-2.5 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-800"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="checkout-notes"
-                  className="block text-xs font-bold text-stone-700 mb-1"
-                >
-                  ملاحظات إضافية (اختياري)
-                </label>
-                <input
-                  id="checkout-notes"
-                  type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="مثال: التوصيل بعد الساعة 5 مساءً"
-                  className="w-full px-3.5 py-2.5 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-800"
-                />
-              </div>
+              <p className="text-[11px] text-emerald-900/80 leading-relaxed border-t border-emerald-200/70 pt-2">
+                لا تحتاج إلى كتابة الاسم أو الهاتف أو العنوان — يُرسل الطلب
+                ببيانات حسابك مباشرة. لتغييرها حدّث بيانات حسابك أولاً.
+              </p>
             </div>
 
-            {errorMsg && (
+            {!accountComplete && (
               <p
                 role="alert"
-                className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"
+                className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
               >
-                {errorMsg}
+                بيانات حسابك غير مكتملة ({missingFields.join('، ')}). اضغط
+                «استكمال بيانات الحساب» بالأسفل لإضافتها حتى نتمكن من توصيل طلبك.
               </p>
             )}
 
-            <button
-              type="submit"
-              disabled={submitting || !minimumReached}
-              className="w-full py-3.5 px-4 text-sm font-bold text-white bg-emerald-900 hover:bg-emerald-800 disabled:opacity-60 disabled:cursor-not-allowed rounded-xl transition-colors"
-            >
-              {submitting
-                ? 'جاري تأكيد الطلب...'
-                : 'تأكيد الطلب (الدفع عند الاستلام)'}
-            </button>
+            <div>
+              <label
+                htmlFor="checkout-notes"
+                className="block text-xs font-bold text-stone-700 mb-1"
+              >
+                ملاحظات إضافية (اختياري)
+              </label>
+              <input
+                id="checkout-notes"
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="مثال: التوصيل بعد الساعة 5 مساءً"
+                className="w-full px-3.5 py-2.5 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-800"
+              />
+            </div>
+
+            </div>
+
+            <div className="border-t border-stone-200 p-4 space-y-2 shrink-0 bg-white">
+              {!accountComplete && (
+                <button
+                  type="button"
+                  onClick={() => setIsAuthOpen(true)}
+                  className="w-full py-2.5 px-4 text-sm font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-xl transition-colors"
+                >
+                  استكمال بيانات الحساب (الاسم / الهاتف / العنوان)
+                </button>
+              )}
+
+              {errorMsg && (
+                <p
+                  role="alert"
+                  className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"
+                >
+                  {errorMsg}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting || !canSubmitOrder}
+                className="w-full py-3.5 px-4 text-sm font-bold text-white bg-emerald-900 hover:bg-emerald-800 disabled:opacity-60 disabled:cursor-not-allowed rounded-xl transition-colors"
+              >
+                {submitting
+                  ? 'جاري تأكيد الطلب...'
+                  : 'تأكيد الطلب (الدفع عند الاستلام)'}
+              </button>
+            </div>
           </form>
         )}
       </div>

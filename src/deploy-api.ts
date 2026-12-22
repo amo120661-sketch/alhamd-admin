@@ -355,8 +355,13 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
     }
     // عمود email في قاعدة البيانات إلزامي/fريد، لذا نولّد قيمة داخلية من رقم الهاتف
     const email = `${phone}@alhamd.local`;
-    const existing = await rest('GET', 'users', sel({ ...eq('email', email), limit: '1' }));
-    if (existing.length) return json({ error: 'هذا الرقم مسجل بالفعل. يرجى تسجيل الدخول.' }, 409);
+    const [existingEmail, existingPhone] = await Promise.all([
+      rest('GET', 'users', sel({ ...eq('email', email), limit: '1' })),
+      rest('GET', 'users', sel({ ...eq('phone', phone), limit: '1' })),
+    ]);
+    if (existingEmail.length || existingPhone.length) {
+      return json({ error: 'لا يمكن إنشاء الحساب: رقم الهاتف مستخدم بالفعل. يرجى تسجيل الدخول.' }, 409);
+    }
     const created = await rest(
       'POST',
       'users',
@@ -465,6 +470,8 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
     const threshold = Number(settings.freeDeliveryThreshold ?? 600);
     const map = new Map<number, any>(products.map((p: any) => [p.id, p]));
     let subtotal = 0;
+    let nonOfferSubtotal = 0;
+    let hasOfferItem = false;
     const prepared: any[] = [];
     for (const item of Array.isArray(body.items) ? body.items : []) {
       const p = map.get(Number(item.productId));
@@ -496,6 +503,9 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
       }
       const line = Math.round(unitPrice * qty * 100) / 100;
       subtotal += line;
+      const isOffer = Boolean(String(p.discountValue || '').trim());
+      if (isOffer) hasOfferItem = true;
+      else nonOfferSubtotal += line;
       prepared.push({
         productId: p.id,
         productName: p.name,
@@ -509,9 +519,17 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
     }
     if (!prepared.length) return json({ error: 'لم يتم العثور على منتجات صالحة في الطلب.' }, 400);
     subtotal = Math.round(subtotal * 100) / 100;
+    nonOfferSubtotal = Math.round(nonOfferSubtotal * 100) / 100;
     // الحد الأدنى للفاتورة: لا يُنشأ طلب أقل من 1000 جنيه
     if (subtotal < 1000) {
       return json({ error: `الحد الأدنى للفاتورة 1000 ج.م. أضف منتجات بقيمة ${(1000 - subtotal).toFixed(2)} ج.م لإتمام الطلب.` }, 400);
+    }
+    // قاعدة العرض: سعر العرض + منتجات أخرى بقيمة الحد الأدنى للفاتورة
+    if (hasOfferItem && nonOfferSubtotal < 1000) {
+      const remaining = Math.round((1000 - nonOfferSubtotal) * 100) / 100;
+      return json({
+        error: `لشراء العرض يجب إضافة منتجات أخرى (غير العروض) بقيمة الحد الأدنى للفاتورة 1000.00 ج.م. متبقٍ ${remaining.toFixed(2)} ج.م.`,
+      }, 400);
     }
     const deliveryFee = subtotal >= threshold ? 0 : feeConfig;
     const totalAmount = Math.round((subtotal + deliveryFee) * 100) / 100;
@@ -690,6 +708,48 @@ async function handle(path: string, method: string, init?: RequestInit): Promise
       const availability = body.availability === 'غير متوفر' ? 'غير متوفر' : 'متوفر';
       const updated = await rest('PATCH', 'order_items', eq('id', Number(m[1])), { availability }, 'return=representation');
       return json(convert(updated[0]));
+    }
+
+    if (path === '/api/admin/users/import' && method === 'POST') {
+      const rowsIn = Array.isArray(body.users) ? body.users : [];
+      let ok = 0;
+      let fail = 0;
+      for (const row of rowsIn) {
+        try {
+          const name = String(row.name || '').trim();
+          const phone = String(row.phone || '').replace(/[\s\-+()]/g, '');
+          const password = String(row.password || '').trim();
+          const storeName = String(row.storeName || '').trim();
+          const governorate = String(row.governorate || '').trim();
+          const center = String(row.center || '').trim();
+          const address = String(row.address || '').trim();
+          const role = row.role === 'manager' ? 'manager' : 'customer';
+          if (name.length < 2 || !/^\d{11}$/.test(phone) || password.length < 6) { fail++; continue; }
+          const email = `${phone}@alhamd.local`;
+          const [existingEmail, existingPhone] = await Promise.all([
+            rest('GET', 'users', sel({ ...eq('email', email), limit: '1' })),
+            rest('GET', 'users', sel({ ...eq('phone', phone), limit: '1' })),
+          ]);
+          if (existingEmail.length || existingPhone.length) { fail++; continue; }
+          await rest('POST', 'users', '', [{
+            uid: `usr-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
+            name,
+            email,
+            phone,
+            store_name: storeName,
+            governorate,
+            center,
+            address,
+            password_hash: encodeStoredPassword(await bcrypt.hash(password, 10), password),
+            role,
+            is_active: true,
+          }]);
+          ok++;
+        } catch {
+          fail++;
+        }
+      }
+      return json({ ok, fail });
     }
 
     if (path === '/api/admin/users' && method === 'GET') {
